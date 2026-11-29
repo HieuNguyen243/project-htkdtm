@@ -1,0 +1,21 @@
+{
+  "algorithm_version": "1.0.0",
+  "max_top_k": 20,
+  "location_reference_km": 2.0,
+  "freshness_threshold_days": 30,
+  "weights": {
+    "cost": 0.35,
+    "location": 0.25,
+    "amenities": 0.2,
+    "freshness": 0.1,
+    "completeness": 0.1
+  },
+  "completeness_fields": [
+    "price_vnd",
+    "area_m2",
+    "address",
+    "distance_km",
+    "observed_at",
+    "amenities"
+  ]
+}

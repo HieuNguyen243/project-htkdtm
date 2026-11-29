@@ -1,0 +1,53 @@
+[
+  {
+    "listing_id": "A",
+    "price_vnd": 2400000,
+    "price_basis": "room",
+    "room_type": "studio",
+    "capacity": 2,
+    "distance_km": 0.4,
+    "area_m2": 22,
+    "address": "Khu vực mẫu A",
+    "observed_at": "2026-11-26",
+    "amenities": {
+      "wifi": true,
+      "parking": true
+    },
+    "is_duplicate": false,
+    "quality_status": "accepted"
+  },
+  {
+    "listing_id": "B",
+    "price_vnd": 1800000,
+    "price_basis": "room",
+    "room_type": "studio",
+    "capacity": 2,
+    "distance_km": 1.6,
+    "area_m2": 18,
+    "address": "Khu vực mẫu B",
+    "observed_at": "2026-11-26",
+    "amenities": {
+      "wifi": true,
+      "parking": false
+    },
+    "is_duplicate": false,
+    "quality_status": "accepted"
+  },
+  {
+    "listing_id": "C",
+    "price_vnd": 3200000,
+    "price_basis": "room",
+    "room_type": "studio",
+    "capacity": 2,
+    "distance_km": 0.2,
+    "area_m2": 25,
+    "address": "Khu vực mẫu C",
+    "observed_at": "2026-11-26",
+    "amenities": {
+      "wifi": true,
+      "parking": true
+    },
+    "is_duplicate": false,
+    "quality_status": "accepted"
+  }
+]
