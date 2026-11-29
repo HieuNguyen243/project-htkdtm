@@ -1,3 +1,1 @@
-# Internal source samples contain third-party listing content; keep them out of public commits.
-/*.csv
-releases/
+# TV1 source CSVs, ETL outputs, and release snapshots are tracked for team handover.

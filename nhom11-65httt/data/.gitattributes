@@ -1,0 +1,3 @@
+# Preserve CSV bytes so manifest SHA-256 checks remain valid after clone and pull.
+/*.csv -text
+releases/**/*.csv -text
