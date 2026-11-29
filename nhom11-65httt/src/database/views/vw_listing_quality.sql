@@ -46,16 +46,14 @@ SELECT
     END AS has_coordinates,
 
     CASE
-        WHEN fees_json = '{}'::JSONB
-        OR EXISTS (
+        WHEN NOT EXISTS (
             SELECT 1
             FROM jsonb_each(fees_json) AS fee
-            WHERE COALESCE(
-                fee.value ->> 'status',
-                'unknown'
-            ) = 'unknown'
+            WHERE fee.value->>'status'
+                IN ('known', 'free', 'included')
         )
-        THEN 1 ELSE 0
+        THEN 1
+        ELSE 0
     END AS missing_fee_info,
 
     CASE

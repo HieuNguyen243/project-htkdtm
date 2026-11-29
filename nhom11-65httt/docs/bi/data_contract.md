@@ -46,6 +46,7 @@ và loại bỏ trùng lặp thuộc trách nhiệm của TV1.
 | listing_id | TEXT | Định danh ổn định của tin đăng |
 | source_name | TEXT | Nguồn thu thập |
 | source_record_key | TEXT | Mã tin tại nguồn |
+| public_code | TEXT | Mã tin công khai tại nguồn |
 | source_url | TEXT | Đường dẫn tin đăng |
 | raw_ref | TEXT | Tham chiếu dữ liệu gốc |
 | run_id | TEXT | Mã lần thu thập |
@@ -71,6 +72,7 @@ và loại bỏ trùng lặp thuộc trách nhiệm của TV1.
 | longitude | NUMERIC | Kinh độ |
 | geo_confidence | TEXT | Độ tin cậy vị trí |
 | max_occupants | INTEGER | Số người ở tối đa |
+| available_rooms | INTEGER | Số phòng còn trống theo nguồn |
 | duplicate_group_id | TEXT | Mã nhóm tin trùng |
 | duplicate_status | TEXT | Trạng thái trùng lặp |
 | is_representative | BOOLEAN | Tin đại diện |
@@ -242,29 +244,46 @@ về thị trường phòng trọ thực tế.
 
 ## 9. Trạng thái bàn giao từ TV1
 
-Theo manifest phiên bản v20261125_2139:
+Ngày cập nhật: 29/11/2026.
+
+- Phiên bản dữ liệu gốc: v20261129_1139.
+- Batch nhập BI: v20261129_1139_bi_fix01.
+- Nguồn dữ liệu: real.
+- Cơ sở dữ liệu: Supabase PostgreSQL Cloud.
+- Trạng thái nhập: succeeded.
 
 | Chỉ tiêu | Số lượng |
 |---|---:|
-| Dữ liệu đầu vào | 689 |
-| Bản ghi bị loại | 5 |
-| Tin trùng đã loại khỏi tập công bố | 12 |
-| Tin nghi ngờ trùng | 66 |
 | Tin đăng công bố | 672 |
+| Bản ghi nhập thành công | 672 |
+| Bản ghi bị từ chối khi import | 0 |
 | Đống Đa | 229 |
 | Thanh Xuân | 210 |
 | Cầu Giấy | 233 |
 | Giá theo phòng | 650 |
 | Giá theo người | 22 |
+| Mixstay | 56 |
+| Muaban | 74 |
+| Phongtro123 | 542 |
+| Tin nghi ngờ trùng | 66 |
+| Thiếu phường | 80 |
+| Thiếu ngày đăng | 56 |
+| Thiếu diện tích | 1 |
+| Thiếu đặt cọc | 637 |
+| Thiếu toàn bộ phí | 340 |
+| Thiếu toàn bộ tiện ích | 32 |
+| Không có tiện ích được xác nhận | 36 |
+| Vị trí area_only | 672 |
 
-Đây là số liệu metadata do TV1 công bố,
-chưa phải kết quả đối soát độc lập của TV2.
+TV2 đã đối soát dữ liệu trực tiếp trên Supabase.
 
-Tại thời điểm lập tài liệu, chưa có listings.csv
-thực tế trong thư mục dữ liệu đã kiểm tra.
+Một bản ghi có area_m2 bằng 0 được hiệu chỉnh
+thành NULL trong batch BI riêng. Dữ liệu gốc TV1
+được giữ nguyên.
 
-Cần xác nhận quyền sử dụng và tiếp nhận dữ liệu
-trước khi nhập dữ liệu thực.
+Quyền chia sẻ dữ liệu phải được xác nhận riêng.
+Kết quả kiểm thử kỹ thuật không thay thế phê duyệt
+quyền sử dụng và công bố dữ liệu.
 
 ## 10. Tiêu chí nghiệm thu
 
@@ -282,3 +301,86 @@ trước khi nhập dữ liệu thực.
 - ../ban_giao_tv1/bao_cao_chat_luong_2026-11-25.md
 - ../../data/manifest.json
 - Nhiệm vụ chi tiết TV2 - CSDL và BI.
+
+## 12. Các trường bổ sung trong Data Mart
+
+mart_listings cung cấp 45 cột, gồm 36 cột gốc
+của TV1 và 9 cột phục vụ phân tích BI.
+
+| Tên trường | Ý nghĩa |
+|---|---|
+| data_origin | Phân biệt dữ liệu thực và giả lập |
+| dataset_version | Phiên bản tập dữ liệu |
+| elec_amount | Giá điện được trích từ fees_json |
+| water_amount | Giá nước được trích từ fees_json |
+| parking_status | Trạng thái phí gửi xe |
+| known_fee_count | Số khoản phí có thông tin |
+| known_amenity_count | Số tiện ích được xác nhận có |
+| missing_amenities_info | Cờ thiếu toàn bộ thông tin tiện ích |
+| rent_per_m2 | Giá thuê phòng trên mỗi m2 |
+
+### 12.1. Quy tắc tính toán
+
+- rent_per_m2 chỉ tính với price_basis = room,
+  giá thuê hợp lệ và diện tích lớn hơn 0.
+- known_fee_count đếm các khoản phí có trạng thái
+  known, free hoặc included.
+- known_amenity_count chỉ đếm giá trị true.
+- missing_amenities_info = 1 khi không có tiện ích
+  nào được xác định true hoặc false.
+- Không đồng nhất NULL với false hoặc 0.
+- elec_amount và water_amount cần được sử dụng
+  cùng đơn vị trong fees_json.
+
+### 12.2. Phân biệt chỉ số tiện ích
+
+- Thiếu toàn bộ thông tin tiện ích: 32 tin.
+- Không có tiện ích được xác nhận có: 36 tin.
+- Có thông tin false nhưng không có true: 4 tin.
+
+## 13. Hợp đồng Data Mart trên Supabase
+
+| Data Mart | Phạm vi | Số dòng hiện tại |
+|---|---|---:|
+| mart_listings | Chi tiết tin đăng | 672 |
+| mart_market_summary | Giá theo quận, loại phòng, đơn vị giá | 17 |
+| mart_affordability | Tổng quan khả năng chi trả | 1 |
+| mart_data_quality | Tổng quan chất lượng dữ liệu | 1 |
+| mart_affordability_by_district | Khả năng chi trả theo quận và đơn vị giá | 6 |
+| mart_data_quality_by_source | Chất lượng theo nguồn | 3 |
+
+Số dòng trên tương ứng batch v20261129_1139_bi_fix01,
+không phải số lượng cố định cho các batch tương lai.
+
+## 14. Giao diện tích hợp
+
+TV3 và TV4 có thể sử dụng:
+
+- PostgreSQL Reader qua module cloud_database.py.
+- Supabase REST API qua các public Data Mart
+  khi quyền chia sẻ dữ liệu được phê duyệt.
+
+Các endpoint REST:
+
+- /rest/v1/mart_listings
+- /rest/v1/mart_market_summary
+- /rest/v1/mart_affordability
+- /rest/v1/mart_data_quality
+- /rest/v1/mart_affordability_by_district
+- /rest/v1/mart_data_quality_by_source
+
+Các thành viên chỉ được đọc dữ liệu.
+Không sử dụng service_role hoặc tài khoản quản trị
+trong mã nguồn ứng dụng.
+
+## 15. Kết quả kiểm thử Cloud
+
+- Import dữ liệu: 672/672 thành công.
+- REST API: 6/6 PASS.
+- Data Mart: 8/8 PASS.
+- Kiểm tra cấu trúc API: đủ 36 cột gốc.
+- Tổng số cột mart_listings: 45.
+- Script setup_bi_cloud.sh: PASS trên máy hiện tại.
+- Kiểm thử môi trường mới: chờ thực hiện.
+- Kiểm tra quyền ghi REST API: cần xác nhận.
+

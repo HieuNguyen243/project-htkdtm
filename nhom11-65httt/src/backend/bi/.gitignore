@@ -22,3 +22,10 @@ __pycache__/
 # Environment secrets
 .env
 .env.local
+.env.cloud
+
+.env.cloud.admin
+
+.env.reader
+.env.cloud.admin
+.env.api

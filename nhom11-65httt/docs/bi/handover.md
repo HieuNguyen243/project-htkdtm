@@ -79,3 +79,55 @@ TV2 phụ trách kiểm tra checksum, schema, import dữ liệu và xác nhận
 Phiên bản phát triển đã triển khai thành công với dữ liệu giả lập.
 
 Dữ liệu thực tế và kiểm thử tích hợp toàn hệ thống sẽ được bổ sung sau khi các thành viên thống nhất giao diện kết nối và hoàn thành bàn giao dữ liệu.
+
+## Bàn giao phiên bản Supabase Cloud
+
+Ngày cập nhật: 29/11/2026.
+
+### Sản phẩm bàn giao
+
+- PostgreSQL trên Supabase Cloud.
+- 672 tin đăng thực tế.
+- 36 trường dữ liệu gốc và 9 trường BI.
+- 6 Data Mart.
+- 6 REST API đã kiểm thử đọc thành công.
+- 3 Dashboard Apache Superset.
+- Script setup_bi_cloud.sh.
+- Module cloud_database.py.
+- Bộ SQL migration và phân quyền.
+- Bộ kiểm thử và tài liệu minh chứng.
+
+### Tài liệu sử dụng
+
+- data_contract.md: Hợp đồng dữ liệu.
+- SUPABASE_HANDOVER.md: Kết nối PostgreSQL Reader.
+- API_HANDOVER.md: Tích hợp REST API.
+- CLOUD_TEST_REPORT.md: Kết quả kiểm thử.
+- installation.md: Hướng dẫn triển khai.
+- evidence/cloud/: Minh chứng kiểm thử.
+
+### Phân công tích hợp
+
+TV3 sử dụng Data Mart làm đầu vào cho AI.
+
+TV4 tích hợp Data Mart và nhúng Dashboard Superset.
+
+TV2 chịu trách nhiệm cơ sở dữ liệu, Data Mart,
+KPI, Dashboard và phân quyền truy cập.
+
+### Trạng thái kiểm thử
+
+- Import: 672/672 PASS.
+- REST API: 6/6 PASS.
+- Data Mart: 8/8 PASS.
+- Chất lượng dữ liệu: 10/10 PASS.
+- Cấu trúc 36 trường gốc: PASS.
+- Cài đặt Cloud trên máy TV2: PASS.
+
+### Các điều kiện nghiệm thu còn lại
+
+- Kiểm thử toàn bộ biểu đồ và bộ lọc.
+- Kiểm tra quyền chỉ đọc.
+- Xác nhận quyền chia sẻ dữ liệu.
+- Kiểm thử triển khai trên máy thành viên khác.
+

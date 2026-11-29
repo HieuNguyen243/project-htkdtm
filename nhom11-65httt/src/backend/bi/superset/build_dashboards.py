@@ -2,6 +2,7 @@ import argparse, getpass, json, os, uuid
 from urllib.parse import quote
 from pathlib import Path
 import requests
+from dotenv import dotenv_values
 
 BASE=Path(__file__).parent
 DB='PhongTro BI Demo'
@@ -18,10 +19,10 @@ def spec(name,ds,typ,metrics=(),x=None,cols=(),extra=(),fmt=',.0f'):
 def k(name,ds,sql,fmt=',.0f'): return spec(name,ds,'big_number_total',[(sql,name.split(' – ',1)[-1])],fmt=fmt)
 def rate(n): return f'1.0 * SUM(affordable_{n}m) / NULLIF(SUM(valid_price),0)'
 P='vw_market_price'; A='vw_affordability'; Q='vw_listing_quality'; B='vw_import_batch_quality'
-D1=[k('D1.01 – Tổng tin đăng',P,COUNT),k('D1.02 – Giá hợp lệ',P,'SUM(valid_price)'),k('D1.03 – Giá trung vị',P,MED),k('D1.04 – P25',P,'PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.05 – P75',P,'PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.06 – Giá/m² trung vị',P,'PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)'),spec('D1.07 – Giá theo quận',P,'echarts_timeseries_bar',[(MED,'Giá trung vị'),('SUM(valid_price)','Số mẫu')],x='district',extra=[filt('valid_price',[1])]),spec('D1.08 – Phân bố giá',P,'echarts_timeseries_bar',[(COUNT,'Số tin')],x='price_range',extra=[filt('valid_price',[1])]),spec('D1.09 – Giá/m² theo quận',P,'echarts_timeseries_bar',[('PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)','Giá/m² trung vị')],x='district'),spec('D1.10 – Danh sách phòng',P,'table',cols=['listing_id','district','room_type','rent_vnd_month','area_m2','rent_per_m2','source_name'])]
+D1=[k('D1.01 – Tổng tin thuê theo phòng',P,COUNT),k('D1.02 – Tin có giá hợp lệ',P,'SUM(valid_price)'),k('D1.03 – Giá thuê phòng trung vị',P,MED),k('D1.04 – Phân vị giá 25% (P25)',P,'PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.05 – Phân vị giá 75% (P75)',P,'PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.06 – Giá/m² trung vị',P,'PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)'),spec('D1.07 – Giá theo quận',P,'echarts_timeseries_bar',[(MED,'Giá trung vị'),('SUM(valid_price)','Số mẫu')],x='district',extra=[filt('valid_price',[1])]),spec('D1.08 – Phân bố giá',P,'echarts_timeseries_bar',[(COUNT,'Số tin')],x='price_range',extra=[filt('valid_price',[1])]),spec('D1.09 – Giá/m² theo quận',P,'echarts_timeseries_bar',[('PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)','Giá/m² trung vị')],x='district'),spec('D1.10 – Danh sách phòng',P,'table',cols=['listing_id','district','room_type','rent_vnd_month','area_m2','rent_per_m2','source_name'])]
 # Keep unlike units off the same axis; sample counts are available in the table.
 D1[6]['metrics']=D1[6]['metrics'][:1]
-D2=[k('D2.01 – Tổng tin đăng',A,COUNT),k('D2.02 – Giá hợp lệ',A,'SUM(valid_price)'),k('D2.03 – Phù hợp 3 triệu',A,'SUM(affordable_3m)'),k('D2.04 – Tỷ lệ phù hợp',A,rate(3),'.2%'),k('D2.05 – Độ phủ giá',A,'1.0 * SUM(valid_price)/NULLIF(COUNT(*),0)','.2%'),k('D2.06 – Thiếu giá',A,'COUNT(*) FILTER (WHERE rent_vnd_month IS NULL)'),spec('D2.07 – So sánh ngân sách',A,'echarts_timeseries_bar',[(rate(n),f'{n} triệu') for n in [2,3,4,5]],x='price_basis',fmt='.0%'),spec('D2.08 – Phù hợp ngân sách 3 triệu',A,'pie',[(COUNT,'Số tin')],x='affordable_3m',extra=[filt('valid_price',[1])]),spec('D2.09 – Khả năng chi trả theo quận',A,'echarts_timeseries_bar',[(rate(3),'Tỷ lệ phù hợp')],x='district',fmt='.0%'),spec('D2.10 – Phòng phù hợp',A,'table',cols=['listing_id','district','room_type','rent_vnd_month','area_m2','deposit_vnd'],extra=[filt('affordable_3m',[1])])]
+D2=[k('D2.01 – Tổng tin thuê theo phòng',A,COUNT),k('D2.02 – Tin có giá hợp lệ',A,'SUM(valid_price)'),k('D2.03 – Phù hợp 3 triệu',A,'SUM(affordable_3m)'),k('D2.04 – Tỷ lệ phù hợp',A,rate(3),'.2%'),k('D2.05 – Độ phủ giá',A,'1.0 * SUM(valid_price)/NULLIF(COUNT(*),0)','.2%'),k('D2.06 – Thiếu giá',A,'COUNT(*) FILTER (WHERE rent_vnd_month IS NULL)'),spec('D2.07 – So sánh ngân sách',A,'echarts_timeseries_bar',[(rate(n),f'{n} triệu') for n in [2,3,4,5]],x='price_basis',fmt='.0%'),spec('D2.08 – Phù hợp ngân sách 3 triệu',A,'pie',[(COUNT,'Số tin')],x='affordable_3m',extra=[filt('valid_price',[1])]),spec('D2.09 – Khả năng chi trả theo quận',A,'echarts_timeseries_bar',[(rate(3),'Tỷ lệ phù hợp')],x='district',fmt='.0%'),spec('D2.10 – Phòng phù hợp',A,'table',cols=['listing_id','district','room_type','rent_vnd_month','area_m2','deposit_vnd'],extra=[filt('affordable_3m',[1])])]
 D3=[k('D3.01 – Tổng tin hiện tại',Q,COUNT),k('D3.02 – Thiếu giá',Q,'SUM(missing_price)'),k('D3.03 – Nghi trùng',Q,'SUM(suspected_duplicate)'),k('D3.04 – Tỷ lệ nhập thành công',B,'1.0 * SUM(accepted_rows)/NULLIF(SUM(total_rows),0)','.2%'),k('D3.05 – Lỗi nhập liệu',B,'SUM(error_count)'),spec('D3.06 – Tỷ lệ thiếu dữ liệu',Q,'echarts_timeseries_bar',[(f'AVG({c})',l) for c,l in [('missing_price','Giá'),('missing_area','Diện tích'),('missing_address','Địa chỉ'),('missing_district','Quận'),('missing_fee_info','Phí')]],x='data_origin',fmt='.0%'),spec('D3.07 – Chất lượng vị trí',Q,'pie',[(COUNT,'Số tin')],x='geo_confidence'),spec('D3.08 – Độ mới theo nguồn',Q,'echarts_timeseries_bar',[('AVG(freshness_hours)','Số giờ')],x='source_name'),spec('D3.09 – Kết quả nhập batch',B,'echarts_timeseries_bar',[('SUM(accepted_rows)','Thành công'),('SUM(rejected_rows)','Từ chối')],x='batch_id'),spec('D3.10 – Nhật ký nhập liệu',B,'table',cols=['batch_id','dataset_version','import_status','total_rows','accepted_rows','rejected_rows','acceptance_rate','error_count','imported_at'])]
 
 class API:
@@ -68,12 +69,66 @@ def layout(rows,charts,title):
     return p
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--url',default='http://localhost:8088'); ap.add_argument('--user',default='admin'); ap.add_argument('--export',action='store_true'); ap.add_argument('--bootstrap',action='store_true',help='Create missing database connection and datasets'); args=ap.parse_args()
+    global DB, ORIGIN
+    ap=argparse.ArgumentParser(); ap.add_argument('--url',default='http://localhost:8088'); ap.add_argument('--user',default='admin'); ap.add_argument('--export',action='store_true'); ap.add_argument('--bootstrap',action='store_true',help='Create missing database connection and datasets'); ap.add_argument(
+        '--mode',
+        choices=['local', 'cloud'],
+        default='local'
+    )
+    args=ap.parse_args()
+
+    if args.mode == 'cloud':
+        DB = 'PhongTro BI Cloud'
+        ORIGIN = 'real'
+    else:
+        DB = 'PhongTro BI Demo'
+        ORIGIN = 'synthetic'
+
+    print('Mode:', args.mode)
+    print('Database:', DB)
+    print('Data origin:', ORIGIN)
     api=API(args.url,args.user,os.getenv('SUPERSET_PASSWORD') or getpass.getpass('Superset password: '))
     dbs=[d for d in api.all('/database/') if d['database_name']==DB]
     if not dbs and args.bootstrap:
-        password=os.getenv('BI_READER_PASSWORD') or getpass.getpass('PostgreSQL bi_reader password: ')
-        uri='postgresql+psycopg2://bi_reader:'+quote(password,safe='')+'@phongtro_bi_db:5432/phongtro_bi_demo'
+        if args.mode == 'cloud':
+            cfg = dotenv_values(BASE.parent / '.env.reader')
+
+            required = [
+                'BI_DB_HOST',
+                'BI_DB_PORT',
+                'BI_DB_NAME',
+                'BI_DB_USER',
+                'BI_DB_PASSWORD'
+            ]
+
+            missing = [k for k in required if not cfg.get(k)]
+
+            if missing:
+                raise RuntimeError(
+                    f'Missing cloud configuration: {missing}'
+                )
+
+            user = quote(cfg['BI_DB_USER'], safe='')
+            password = quote(cfg['BI_DB_PASSWORD'], safe='')
+            host = cfg['BI_DB_HOST']
+            port = cfg['BI_DB_PORT']
+            dbname = quote(cfg['BI_DB_NAME'], safe='')
+
+            uri = (
+                f'postgresql+psycopg2://{user}:{password}'
+                f'@{host}:{port}/{dbname}?sslmode=require'
+            )
+        else:
+            password = (
+                os.getenv('BI_READER_PASSWORD')
+                or getpass.getpass('PostgreSQL bi_reader password: ')
+            )
+
+            uri = (
+                'postgresql+psycopg2://bi_reader:'
+                + quote(password, safe='')
+                + '@phongtro_bi_db:5432/phongtro_bi_demo'
+            )
         api.call('POST','/database/',json={'database_name':DB,'sqlalchemy_uri':uri})
         dbs=[d for d in api.all('/database/') if d['database_name']==DB]
     if len(dbs)!=1: raise RuntimeError('Expected exactly one database named '+DB)
@@ -104,6 +159,19 @@ def main():
         for c in defs:
             legacy='[PhongTro Auto] '+c['name']; name=c['name'].split(' – ',1)[-1]; ds=datasets[c['ds']]
             matches=[v for v in existing_charts if v.get('slice_name')==legacy or (v.get('id') in owned and v.get('slice_name')==name)]
+            old_names = {
+                'Tổng tin thuê theo phòng': 'Tổng tin đăng',
+                'Tin có giá hợp lệ': 'Giá hợp lệ',
+                'Giá thuê phòng trung vị': 'Giá trung vị',
+                'Phân vị giá 25% (P25)': 'P25',
+                'Phân vị giá 75% (P75)': 'P75'
+            }
+            if not matches and name in old_names:
+                matches = [
+                    v for v in existing_charts
+                    if v.get('id') in owned
+                    and v.get('slice_name') == old_names[name]
+                ]
             if len(matches)>1: raise RuntimeError('Duplicate chart: '+name)
             cid=api.upsert('/chart/',matches[0] if matches else None,dict(slice_name=name,viz_type=c['typ'],datasource_id=ds,datasource_type='table',params=json.dumps(form(c,ds),ensure_ascii=False),dashboards=[did]))
             detail=api.call('GET',f'/chart/{cid}')['result']; charts.append((cid,name,detail.get('uuid',''),c['typ'])); print('Chart',cid,name,flush=True)
@@ -119,6 +187,6 @@ def main():
         dest=BASE/'exports'; dest.mkdir(exist_ok=True)
         r=api.s.get(api.url+'/dashboard/export/',params={'q':'!('+','.join(map(str,ids))+')'},timeout=120); r.raise_for_status()
         if not r.content.startswith(b'PK'): raise RuntimeError('Export did not return ZIP')
-        (dest/'phongtro_dashboards.zip').write_bytes(r.content)
+        (dest/f'phongtro_dashboards_{args.mode}.zip').write_bytes(r.content)
         print('Export saved; inspect for secrets before committing.')
 if __name__=='__main__': main()
