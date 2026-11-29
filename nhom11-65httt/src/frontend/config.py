@@ -2,23 +2,35 @@
 
 from __future__ import annotations
 
+import csv
+import os
 from pathlib import Path
 
 FRONTEND_DIR = Path(__file__).resolve().parent
 FIXTURES_DIR = FRONTEND_DIR / "fixtures"
 PROJECT_DATA_DIR = FRONTEND_DIR.parents[1] / "data"
+REFERENCE_DATA_DIR = PROJECT_DATA_DIR / "reference"
 
-SUPPORTED_UI_VERSION = "1.0.0-tv4"
+SUPPORTED_UI_VERSION = "2.0.0-portal-bi-ai"
 DEFAULT_SAMPLE_LISTINGS_PATH = FIXTURES_DIR / "sample_listings.csv"
 DEFAULT_SAMPLE_RESULTS_PATH = FIXTURES_DIR / "sample_results.json"
 DEFAULT_REAL_LISTINGS_PATH = PROJECT_DATA_DIR / "listings.csv"
 DEFAULT_REAL_MANIFEST_PATH = PROJECT_DATA_DIR / "manifest.json"
 
+PROVIDER_MODE_LOCAL = "local"
+PROVIDER_MODE_SUPABASE = "supabase"
 PROVIDER_MODE_MOCK = "mock"
 PROVIDER_MODE_REAL = "real"
 
 # Apache Superset BI connection (TV2 defaults to localhost:8089)
-DEFAULT_SUPERSET_URL = "http://localhost:8089"
+DEFAULT_SUPERSET_URL = os.environ.get("SUPERSET_URL", "http://localhost:8089")
+
+# Supabase Data Mart configuration (TV2 credentials)
+DEFAULT_SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+DEFAULT_SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+
+# Gemini API configuration for AI Chatbot (TV3 module)
+DEFAULT_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 SUPERSET_DASHBOARDS: tuple[dict[str, str], ...] = (
     {
@@ -63,7 +75,8 @@ CAMPUSES: tuple[dict[str, object], ...] = (
     },
 )
 
-ROOM_TYPES: dict[str, str] = {
+# Fallback room types
+DEFAULT_ROOM_TYPES: dict[str, str] = {
     "room": "Phòng trọ",
     "self_contained": "Phòng khép kín",
     "studio_mini": "Studio mini",
@@ -71,7 +84,31 @@ ROOM_TYPES: dict[str, str] = {
     "shared_place": "Chỗ ở ghép",
 }
 
-AMENITIES: dict[str, str] = {
+
+def load_room_types_catalog() -> dict[str, str]:
+    """Dynamically load room types from reference/room_types.csv with fallback."""
+    catalog_path = REFERENCE_DATA_DIR / "room_types.csv"
+    if not catalog_path.exists():
+        return dict(DEFAULT_ROOM_TYPES)
+    try:
+        loaded: dict[str, str] = {}
+        with catalog_path.open("r", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                code = (row.get("room_type_code") or "").strip()
+                label = (row.get("label_vi") or "").strip()
+                in_scope = (row.get("include_in_scope") or "").strip().lower()
+                if code and label and in_scope in {"true", "1"}:
+                    loaded[code] = label
+        return loaded or dict(DEFAULT_ROOM_TYPES)
+    except Exception:
+        return dict(DEFAULT_ROOM_TYPES)
+
+
+ROOM_TYPES: dict[str, str] = load_room_types_catalog()
+
+# Fallback amenities
+DEFAULT_AMENITIES: dict[str, str] = {
     "air_conditioner": "Điều hòa",
     "parking": "Chỗ để xe",
     "private_bathroom": "Vệ sinh riêng",
@@ -82,26 +119,54 @@ AMENITIES: dict[str, str] = {
     "kitchen": "Khu bếp",
 }
 
+
+def load_amenity_catalog() -> dict[str, str]:
+    """Dynamically load amenity catalog from reference/amenity_catalog.csv with fallback."""
+    catalog_path = REFERENCE_DATA_DIR / "amenity_catalog.csv"
+    if not catalog_path.exists():
+        return dict(DEFAULT_AMENITIES)
+    try:
+        loaded: dict[str, str] = {}
+        with catalog_path.open("r", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                code = (row.get("amenity_code") or "").strip()
+                label = (row.get("label_vi") or "").strip()
+                if code and label:
+                    loaded[code] = label
+        return loaded or dict(DEFAULT_AMENITIES)
+    except Exception:
+        return dict(DEFAULT_AMENITIES)
+
+
+AMENITIES: dict[str, str] = load_amenity_catalog()
+
 PRICE_BASIS_LABELS: dict[str, str] = {
     "room": "Theo phòng (VNĐ/tháng)",
     "person": "Theo người (VNĐ/người/tháng)",
 }
 
-COST_MODE_LABELS: dict[str, str] = {
-    "rent_only": "Chỉ xét tiền thuê niêm yết",
-    "estimated_total": "Tổng chi phí ước tính (nếu đủ dữ liệu phí)",
-}
+DATA_SOURCES: tuple[str, ...] = ("phongtro123", "muaban", "mixstay")
 
 MAX_COMPARE_ITEMS = 4
 MIN_COMPARE_ITEMS = 2
 
+# Schema standard 36 columns for clean TV1 listings
 REQUIRED_LISTING_COLUMNS: tuple[str, ...] = (
     "listing_id",
     "source_name",
+    "source_record_key",
+    "public_code",
     "source_url",
+    "raw_ref",
+    "run_id",
+    "content_hash",
     "collected_at",
+    "posted_at",
     "posted_date",
+    "expires_on",
     "title",
+    "description_clean",
     "room_type",
     "area_m2",
     "rent_vnd_month",
@@ -117,5 +182,12 @@ REQUIRED_LISTING_COLUMNS: tuple[str, ...] = (
     "longitude",
     "geo_confidence",
     "max_occupants",
+    "available_rooms",
+    "duplicate_group_id",
+    "duplicate_status",
+    "is_representative",
+    "listing_status",
+    "record_status",
     "quality_flags_json",
 )
+

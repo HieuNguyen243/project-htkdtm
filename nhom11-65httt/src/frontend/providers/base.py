@@ -124,9 +124,11 @@ def load_listings_csv(csv_path: Path) -> dict[str, dict[str, Any]]:
                 "max_occupants": _parse_optional_int(row.get("max_occupants", "")),
                 "record_status": row.get("record_status"),
                 "is_representative": row.get("is_representative"),
+                "duplicate_status": row.get("duplicate_status"),
                 "quality_flags": _parse_json_field(row.get("quality_flags_json", ""), []),
             }
     return listings_by_id
+
 
 
 def join_results_with_listings(
