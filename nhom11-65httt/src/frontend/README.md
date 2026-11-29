@@ -13,7 +13,7 @@
 Ứng dụng được thiết kế theo đúng quy chuẩn môn học: đóng vai trò **Presentation Layer / Integration Portal** kết nối sản phẩm của cả 4 thành viên trong nhóm mà không lấn sân hay tự viết lại logic tính toán:
 - **TV1 (Nguyễn Ngọc Hiếu):** 672 tin sạch (36 cột chuẩn), bóc tách biểu phí lồng, 4 mã tọa độ, danh mục cờ chất lượng in hoa.
 - **TV2 (Trần Thị Minh Thư):** 3 Dashboard Apache Superset BI (`phongtro-market`, `phongtro-affordability`, `phongtro-quality`) và 4 View Data Mart Supabase (`mart_listings`, `mart_market_summary`, `mart_affordability`, `mart_data_quality`).
-- **TV3 (Hoàng Phương Thảo):** Mô hình Machine Learning định lượng thị trường (Gradient Boosted Trees, K-Means) và Trợ lý AI Grounded RAG + Google Gemini API.
+- **TV3 (Hoàng Phương Thảo):** Mô hình Machine Learning định lượng thị trường (`RandomForestRegressor`, `K-Means`) và Trợ lý AI Grounded RAG + Google Gemini API trong `src/backend/ai/`.
 - **TV4 (Trịnh Khắc Hưng):** Xây dựng Cổng Báo cáo Phân tích Streamlit 4 Tab, quản lý kết nối Superset, SupabaseProvider kèm offline fallback an toàn, và giao diện hỏi đáp AI có đối chiếu dữ liệu thật.
 
 ```text
@@ -28,7 +28,7 @@ src/frontend/
 ├── providers/
 │   ├── base.py                 # Interface nhà cung cấp dữ liệu, nạp CSV 36 cột, validate schema
 │   ├── supabase_provider.py    # Dual-source adapter kết nối 4 view Supabase Data Mart + offline fallback listings.csv
-│   ├── ai_service.py           # Presentation service cho ML valuation, K-Means clustering và Grounded RAG + Gemini
+│   ├── ai_service.py           # Adapter nối UI TV4 trực tiếp sang src/backend/ai/ của TV3 (ML + RAG + Gemini)
 │   ├── mock_provider.py        # Adapter kiểm thử chế độ mẫu
 │   ├── real_provider.py        # Adapter dữ liệu thực TV1 & TV3
 │   └── tv3_adapter.py          # Adapter kết nối thuật toán gợi ý TV3

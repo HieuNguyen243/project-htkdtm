@@ -150,6 +150,42 @@ class SupabaseProvider:
             })
         return result
 
+    @staticmethod
+    def _median(values: list[float]) -> float:
+        if not values:
+            return 0.0
+        sorted_vals = sorted(values)
+        n = len(sorted_vals)
+        return sorted_vals[n // 2] if n % 2 != 0 else (sorted_vals[n // 2 - 1] + sorted_vals[n // 2]) / 2
+
+    def get_district_summary(self) -> list[dict[str, Any]]:
+        """Compute true per-district medians on room-basis listings (avoiding average-of-medians bias)."""
+        listings = self.get_listings_list()
+        by_dist: dict[str, list[float]] = {}
+        unit_by_dist: dict[str, list[float]] = {}
+
+        for item in listings:
+            if item.get("price_basis") != "room":
+                continue
+            dist = item.get("district") or "Chưa rõ"
+            rent = item.get("rent_vnd_month")
+            area = item.get("area_m2")
+            if rent is not None and float(rent) > 0:
+                by_dist.setdefault(dist, []).append(float(rent))
+                if area is not None and float(area) > 0:
+                    unit_by_dist.setdefault(dist, []).append(float(rent) / float(area))
+
+        summary: list[dict[str, Any]] = []
+        for dist, rents in sorted(by_dist.items(), key=lambda kv: self._median(kv[1]), reverse=True):
+            summary.append({
+                "district": dist,
+                "listing_count": len(rents),
+                "median_rent": self._median(rents),
+                "avg_rent": sum(rents) / len(rents),
+                "median_rent_per_m2": self._median(unit_by_dist.get(dist, [])),
+            })
+        return summary
+
     def get_affordability_stats(self) -> dict[str, Any]:
         """Fetch or compute mart_affordability (budget coverage for 2M, 3M, 4M, 5M)."""
         sb_data = self._fetch_supabase_table("mart_affordability")
@@ -193,13 +229,30 @@ class SupabaseProvider:
         total = len(listings) or 1
 
         missing_posted = sum(1 for l in listings if not l.get("posted_date"))
-        missing_area = sum(1 for l in listings if l.get("area_m2") is None)
+        missing_area = sum(
+            1 for l in listings
+            if l.get("area_m2") is None or float(l.get("area_m2") or 0) <= 0
+        )
         missing_deposit = sum(1 for l in listings if l.get("deposit_vnd") is None and l.get("deposit_months") is None)
         area_only_coords = sum(1 for l in listings if l.get("geo_confidence") in ("area_only", "unknown"))
 
-        # Duplicates flagged
+        # Missing fees: no fee item has known/free/included status
+        missing_fees = 0
         possible_dups = 0
         for l in listings:
+            fees = l.get("fees") or l.get("fees_json") or {}
+            if isinstance(fees, str):
+                try:
+                    fees = json.loads(fees)
+                except Exception:
+                    fees = {}
+            has_fee = isinstance(fees, dict) and any(
+                isinstance(v, dict) and v.get("status") in ("known", "free", "included")
+                for v in fees.values()
+            )
+            if not has_fee:
+                missing_fees += 1
+
             flags = l.get("quality_flags") or []
             if isinstance(flags, str):
                 try:
@@ -217,6 +270,8 @@ class SupabaseProvider:
             "missing_area_pct": round(missing_area / total * 100, 1),
             "missing_deposit_count": missing_deposit,
             "missing_deposit_pct": round(missing_deposit / total * 100, 1),
+            "missing_fees_count": missing_fees,
+            "missing_fees_pct": round(missing_fees / total * 100, 1),
             "area_only_geo_count": area_only_coords,
             "area_only_geo_pct": round(area_only_coords / total * 100, 1),
             "possible_duplicate_count": possible_dups,

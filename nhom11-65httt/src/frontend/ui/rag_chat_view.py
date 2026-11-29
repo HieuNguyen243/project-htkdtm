@@ -45,7 +45,7 @@ def render_rag_chat_view(
     chip_cols = st.columns(2)
     for idx, q_text in enumerate(SUGGESTED_QUESTIONS):
         with chip_cols[idx % 2]:
-            if st.button(f"❓ {q_text}", key=f"chip_q_{idx}", use_container_width=True):
+            if st.button(f"❓ {q_text}", key=f"chip_q_{idx}", width="stretch"):
                 st.session_state["rag_pending_query"] = q_text
 
     # 3. Chat History & Execution
@@ -89,7 +89,7 @@ def render_rag_chat_view(
                             }
                             for r in ctx["representative_listings"]
                         ]
-                        st.dataframe(rep_rows, use_container_width=True)
+                        st.dataframe(rep_rows, width="stretch")
 
     # Chat input
     pending_prompt = st.session_state.pop("rag_pending_query", None)

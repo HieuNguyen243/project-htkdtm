@@ -68,6 +68,12 @@ class MarketAnalytics:
                 group["rent_vnd_month"] > 0,
                 "rent_vnd_month"
             ]
+            unit_valid = group[
+                (group["rent_vnd_month"] > 0) & (group["area_m2"] > 0)
+            ]
+            unit_prices = (
+                unit_valid["rent_vnd_month"] / unit_valid["area_m2"]
+            )
 
             result.append({
                 "district": str(district),
@@ -83,6 +89,9 @@ class MarketAnalytics:
                         group["area_m2"] > 0, "area_m2"
                     ].mean()
                 ),
+                "median_rent_per_m2": self._safe_round(
+                    unit_prices.median(), 0
+                ) if len(unit_prices) else None,
             })
 
         return sorted(
@@ -252,10 +261,10 @@ class MarketAnalytics:
         }
 
 
-def run_market_analytics():
+def run_market_analytics(repository=None):
     """API thuận tiện cho TV4 tích hợp."""
 
-    return MarketAnalytics().run_market_analytics()
+    return MarketAnalytics(repository=repository).run_market_analytics()
 
 
 if __name__ == "__main__":

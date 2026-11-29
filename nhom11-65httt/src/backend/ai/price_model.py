@@ -27,30 +27,43 @@ AMENITIES = [
 ]
 
 
+def _parse_amenities_entry(value):
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            data = json.loads(value)
+            return data if isinstance(data, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+    return {}
+
+
 def prepare_features(df):
-    """Tạo đặc trưng từ dữ liệu TV1."""
+    """Tạo đặc trưng từ dữ liệu TV1 hoặc dict đầu vào cho dự báo giá."""
 
     result = df.copy()
 
-    result["area_m2"] = pd.to_numeric(
-        result["area_m2"], errors="coerce"
+    result["area_m2"] = (
+        pd.to_numeric(result["area_m2"], errors="coerce")
+        if "area_m2" in result.columns
+        else np.nan
     )
 
-    result["district"] = result["district"].fillna("Unknown")
-    result["ward"] = result["ward"].fillna("Unknown")
-    result["room_type"] = result["room_type"].fillna("Unknown")
+    for col in ("district", "ward", "room_type"):
+        if col in result.columns:
+            result[col] = result[col].fillna("Unknown").replace("", "Unknown")
+        else:
+            result[col] = "Unknown"
 
-    amenity_data = []
+    if "amenities_json" in result.columns:
+        raw_amenities = result["amenities_json"].tolist()
+    elif "amenities" in result.columns:
+        raw_amenities = result["amenities"].tolist()
+    else:
+        raw_amenities = [{} for _ in range(len(result))]
 
-    for value in result["amenities_json"]:
-        try:
-            data = json.loads(value) if isinstance(value, str) else {}
-            if not isinstance(data, dict):
-                data = {}
-        except (ValueError, TypeError):
-            data = {}
-
-        amenity_data.append(data)
+    amenity_data = [_parse_amenities_entry(value) for value in raw_amenities]
 
     for amenity in AMENITIES:
         values = [item.get(amenity) for item in amenity_data]
@@ -145,9 +158,14 @@ class PriceModel:
 
         return np.array(predictions)
 
-    def train_and_evaluate(self):
-        repository = DataRepository()
+    def train_and_evaluate(self, repository=None):
+        repository = repository or DataRepository()
         df = repository.get_ml_price_data()
+
+        if len(df) < 10:
+            raise ValueError(
+                f"Khong du du lieu theo phong de huan luyen (co {len(df)} tin)."
+            )
 
         df = prepare_features(df)
 
@@ -240,8 +258,16 @@ class PriceModel:
         }
 
 
-def run_price_model():
-    return PriceModel().train_and_evaluate()
+def run_price_model(repository=None):
+    return PriceModel().train_and_evaluate(repository=repository)
+
+
+def estimate_fair_price(features, model=None, repository=None):
+    """Hàm mức module ước lượng giá thuê tham chiếu phục vụ tích hợp TV4."""
+    active_model = model or PriceModel()
+    if not active_model.is_trained:
+        active_model.train_and_evaluate(repository=repository)
+    return active_model.estimate_fair_price(features)
 
 
 if __name__ == "__main__":

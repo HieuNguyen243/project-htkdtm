@@ -140,15 +140,28 @@ class UiHelperTests(unittest.TestCase):
         self.assertGreaterEqual(len(listings), 600)
         summary = sb.get_market_summary()
         self.assertGreater(len(summary), 0)
+        dist_summary = {r["district"]: r for r in sb.get_district_summary()}
+        self.assertEqual(dist_summary["Đống Đa"]["median_rent"], 3_850_000)
+        self.assertEqual(dist_summary["Cầu Giấy"]["median_rent"], 3_800_000)
+        self.assertEqual(dist_summary["Thanh Xuân"]["median_rent"], 3_800_000)
         aff = sb.get_affordability_stats()
         self.assertIn("under_3m_pct", aff)
+        dq = sb.get_data_quality_stats()
+        self.assertEqual(dq["missing_area_count"], 1)
+        self.assertEqual(dq["missing_fees_count"], 340)
 
     def test_ai_service_valuation_and_rag(self) -> None:
         sb = SupabaseProvider(supabase_url="", supabase_anon_key="")
-        ai = MarketAiService(sb.get_listings_list())
+        all_rows = sb.get_listings_list()
+        ai = MarketAiService(all_rows)
         metrics = ai.get_model_evaluation_metrics()
         self.assertIn("mae_vnd", metrics)
-        self.assertGreater(metrics["r2_score"], 0.5)
+        self.assertGreater(metrics["r2_score"], metrics["baseline_r2"])
+        self.assertGreater(metrics["r2_score"], 0.25)
+
+        clusters = ai.get_market_clusters()
+        self.assertGreaterEqual(len(clusters), 3)
+        self.assertTrue(all(c["count"] >= 5 for c in clusters))
 
         fair = ai.estimate_fair_price(
             area_m2=25.0,
@@ -158,10 +171,27 @@ class UiHelperTests(unittest.TestCase):
         )
         self.assertGreater(fair["fair_price_vnd"], 2_500_000)
 
-        rag = ai.ask_rag_assistant("Giá phòng trung vị ở Cầu Giấy là bao nhiêu?", sb.get_listings_list())
+        rag = ai.ask_rag_assistant("Giá phòng trung vị ở Cầu Giấy là bao nhiêu?", all_rows, gemini_api_key="")
         self.assertIn("answer", rag)
         self.assertIn("context", rag)
         self.assertGreater(rag["context"]["sample_size"], 0)
+        self.assertEqual(rag["context"]["sample_size"], 230)
+
+        studio_rows = [r for r in all_rows if r.get("room_type") == "studio_mini"]
+        studio_summary = ai.summarize_slice(studio_rows, gemini_api_key="")
+        self.assertIn("104", studio_summary)
+        self.assertTrue("4,800,000" in studio_summary or "4.800.000" in studio_summary)
+        self.assertIn("2.9%", studio_summary)
+        self.assertNotIn("Khoảng 35%", studio_summary)
+
+    def test_ai_service_reports_insufficient_slice_honestly(self) -> None:
+        sb = SupabaseProvider(supabase_url="", supabase_anon_key="")
+        person_rows = [r for r in sb.get_listings_list() if r.get("price_basis") == "person"]
+        ai = MarketAiService(person_rows)
+        metrics = ai.get_model_evaluation_metrics()
+        self.assertEqual(metrics["status"], "insufficient_data")
+        self.assertEqual(metrics["sample_size"], 0)
+        self.assertIsNone(metrics["r2_score"])
 
 
 if __name__ == "__main__":

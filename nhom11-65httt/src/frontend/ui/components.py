@@ -216,6 +216,9 @@ QUALITY_FLAG_LABELS: dict[str, str] = {
     "UNTRUSTED_URL": "URL nguồn chưa xác thực",
     "MISSING_COLLECTED_AT": "Thiếu thời gian thu thập",
     "GEO_UNKNOWN": "Không xác định được tọa độ",
+    "MISSING_FEE_INFO": "Thiếu thông tin biểu phí phụ trội (điện/nước/dịch vụ)",
+    "duplicate_status_suspected": "Nghi ngờ trùng lặp (duplicate_status=suspected)",
+    "duplicate_status_confirmed": "Đã xác nhận trùng lặp (duplicate_status=confirmed)",
     # Legacy lowercase keys for backward test compatibility
     "missing_fees": "Thiếu thông tin phí (điện/nước/dịch vụ)",
     "missing_coordinates": "Thiếu tọa độ bản đồ",

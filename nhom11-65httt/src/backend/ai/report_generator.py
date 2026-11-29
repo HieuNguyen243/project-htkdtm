@@ -4,8 +4,8 @@ from .market_analytics import MarketAnalytics
 from .rag_chatbot import summarize_slice, calculate_kpis
 
 
-def generate_market_report(api_key=None):
-    repository = DataRepository()
+def generate_market_report(api_key=None, repository=None):
+    repository = repository or DataRepository()
     analytics = MarketAnalytics(repository)
 
     df = repository.get_room_listings()

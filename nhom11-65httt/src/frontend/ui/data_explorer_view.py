@@ -80,7 +80,7 @@ def render_data_explorer_view(all_listings: list[dict[str, Any]]) -> None:
     table_data = [
         {
             "Mã tin": l.get("listing_id"),
-            "Tiêu đề": (l.get("title") or "")[:45] + "...",
+            "Tiêu đề": (l.get("title") or "")[:45] + ("..." if len(l.get("title") or "") > 45 else ""),
             "Quận": l.get("district"),
             "Phường": l.get("ward"),
             "Loại phòng": format_room_type(l.get("room_type", "")),
@@ -91,7 +91,7 @@ def render_data_explorer_view(all_listings: list[dict[str, Any]]) -> None:
         }
         for l in filtered
     ]
-    st.dataframe(table_data, use_container_width=True, height=350)
+    st.dataframe(table_data, width="stretch", height=350)
 
     st.divider()
 

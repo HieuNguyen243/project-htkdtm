@@ -2,7 +2,7 @@
   "budget_vnd": 3000000,
   "budget_basis": "room",
   "cost_mode": "rent_only",
-  "room_type": "studio",
+  "room_type": "studio_mini",
   "occupants": 1,
   "location": "Trường đại học mẫu",
   "radius_km": 2.0,

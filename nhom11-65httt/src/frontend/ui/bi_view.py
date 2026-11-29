@@ -76,7 +76,7 @@ def render_bi_view(
                 f"🔗 Mở `{slug}` trên Superset (Tab mới)",
                 url=full_dash_url,
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             )
 
         if is_online and embed_mode == "iframe":
@@ -84,23 +84,19 @@ def render_bi_view(
             components.iframe(dash_embed_url, height=750, scrolling=True)
         else:
             st.info("💡 **Xem trước nhanh từ Data Mart (khi Superset chưa bật):**")
+            district_summary = supabase_provider.get_district_summary()
             market_data = supabase_provider.get_market_summary()
-            if market_data:
-                # District summary metrics
-                dist_summary: dict[str, list[float]] = {}
-                for m in market_data:
-                    dist = m.get("district", "Chưa rõ")
-                    dist_summary.setdefault(dist, []).append(m.get("median_rent", 0))
-
-                m_cols = st.columns(len(dist_summary) or 1)
-                for idx, (dist, rents) in enumerate(dist_summary.items()):
+            if district_summary:
+                m_cols = st.columns(len(district_summary))
+                for idx, drow in enumerate(district_summary):
                     with m_cols[idx % len(m_cols)]:
-                        avg_med = sum(rents) / len(rents) if rents else 0
                         st.metric(
-                            label=f"Giá trung vị ({dist})",
-                            value=format_vnd(avg_med) + "/tháng",
+                            label=f"Giá trung vị ({drow['district']})",
+                            value=format_vnd(drow["median_rent"]) + "/tháng",
+                            delta=f"{drow['listing_count']} tin | {format_vnd(drow['median_rent_per_m2'])}/m²",
                         )
 
+            if market_data:
                 st.markdown("#### Bảng chỉ số giá thuê chi tiết theo Quận và Loại phòng:")
                 table_rows = [
                     {
@@ -114,7 +110,7 @@ def render_bi_view(
                     }
                     for r in market_data
                 ]
-                st.dataframe(table_rows, use_container_width=True)
+                st.dataframe(table_rows, width="stretch")
 
     # Tab 1.2: Affordability Analysis
     with tabs[1]:
@@ -134,7 +130,7 @@ def render_bi_view(
                 f"🔗 Mở `{slug}` trên Superset (Tab mới)",
                 url=full_dash_url,
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             )
 
         if is_online and embed_mode == "iframe":
@@ -176,7 +172,7 @@ def render_bi_view(
                 f"🔗 Mở `{slug}` trên Superset (Tab mới)",
                 url=full_dash_url,
                 type="primary",
-                use_container_width=True,
+                width="stretch",
             )
 
         if is_online and embed_mode == "iframe":
@@ -191,7 +187,7 @@ def render_bi_view(
             with q2:
                 st.metric("Thiếu ngày đăng nguồn", f"{dq_data.get('missing_posted_pct', 0)}%", f"{dq_data.get('missing_posted_count', 0)} tin")
             with q3:
-                st.metric("Không ghi rõ tiền cọc", f"{dq_data.get('missing_deposit_pct', 0)}%", f"{dq_data.get('missing_deposit_count', 0)} tin")
+                st.metric("Thiếu biểu phí phụ trội", f"{dq_data.get('missing_fees_pct', 0)}%", f"{dq_data.get('missing_fees_count', 0)} tin")
             with q4:
                 st.metric("Cờ nghi trùng lặp", f"{dq_data.get('possible_duplicate_pct', 0)}%", f"{dq_data.get('possible_duplicate_count', 0)} tin")
 
@@ -210,4 +206,4 @@ def render_bi_view(
 
         summary_rows = supabase_provider.get_market_summary()
         if summary_rows:
-            st.dataframe(summary_rows, use_container_width=True)
+            st.dataframe(summary_rows, width="stretch")

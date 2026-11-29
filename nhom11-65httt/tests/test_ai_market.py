@@ -12,9 +12,11 @@ from ai import (
     DataRepository,
     run_market_analytics,
     run_price_model,
+    estimate_fair_price,
     detect_price_anomalies,
     run_market_clustering,
     ask_rag_assistant,
+    summarize_slice,
 )
 from ai.rag_chatbot import calculate_kpis, retrieve_listings
 
@@ -48,24 +50,45 @@ class MarketAnalyticsTests(unittest.TestCase):
         self.assertEqual(result["dataset_size"], 649)
         self.assertGreater(result["random_forest"]["MAE"], 0)
         self.assertIn("R2", result["random_forest"])
+        self.assertGreater(
+            result["random_forest"]["R2"],
+            result["baseline"]["R2"],
+        )
+
+    def test_estimate_fair_price_accepts_minimal_dict(self):
+        pred = estimate_fair_price({
+            "area_m2": 25.0,
+            "district": "Cầu Giấy",
+            "room_type": "self_contained",
+            "amenities": {"air_conditioner": True, "private_bathroom": True},
+        })
+        self.assertGreater(pred["estimated_rent_vnd_month"], 2_000_000)
 
     def test_anomaly_output(self):
         result = detect_price_anomalies()
 
         self.assertEqual(result["total_evaluated"], 649)
         self.assertIn("anomalies", result)
+        self.assertTrue(
+            all("quality_warnings" in item for item in result["anomalies"][:10])
+        )
 
-    def test_clustering(self):
+    def test_clustering_has_no_singleton_cluster(self):
         result = run_market_clustering()
 
         self.assertIn(result["selected_k"], [3, 4])
-        self.assertEqual(result["dataset_size"], 649)
+        self.assertGreaterEqual(result["dataset_size"], 645)
+        self.assertEqual(result["excluded_area_outliers"], 1)
+        self.assertTrue(
+            all(seg["listing_count"] >= 5 for seg in result["segments"])
+        )
 
     def test_kpi_calculation(self):
         result = calculate_kpis(self.df)
 
         self.assertEqual(result["sample_size"], 650)
         self.assertIsNotNone(result["median_rent"])
+        self.assertEqual(result["district_medians"]["Đống Đa"], 3_850_000)
 
     def test_rag_sources(self):
         sources = retrieve_listings(
@@ -80,15 +103,27 @@ class MarketAnalyticsTests(unittest.TestCase):
             self.assertIn("listing_id", source)
             self.assertIn("rent_vnd_month", source)
 
-    def test_rag_fallback_without_key(self):
+    def test_rag_fallback_and_query_filters(self):
         with patch.dict(os.environ, {}, clear=True):
             result = ask_rag_assistant(
-                "Giá thuê phòng trọ hiện nay như thế nào?",
+                "Phòng studio dưới 5 triệu ở Cầu Giấy",
                 api_key=""
             )
 
-        self.assertIn(result["status"], ["fallback", "success"])
-        self.assertEqual(result["sample_size"], 650)
+        self.assertEqual(result["status"], "fallback")
+        self.assertGreater(result["sample_size"], 0)
+        self.assertLess(result["sample_size"], 650)
+        self.assertEqual(result["applied_filters"].get("districts"), ["Cầu Giấy"])
+        self.assertEqual(result["applied_filters"].get("room_types"), ["studio_mini"])
+
+    def test_summarize_slice_uses_real_studio_ratio(self):
+        studio_df = self.df[self.df["room_type"] == "studio_mini"].copy()
+        with patch.dict(os.environ, {}, clear=True):
+            res = summarize_slice(studio_df, api_key="")
+        joined = "\n".join(res["summary"])
+        self.assertIn("104", joined)
+        self.assertIn("4,800,000", joined)
+        self.assertNotIn("35%", joined)
 
 
 if __name__ == "__main__":

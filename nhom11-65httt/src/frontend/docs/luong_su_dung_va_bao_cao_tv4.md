@@ -1,62 +1,40 @@
-# Tài Liệu Thiết Kế Luồng Sử Dụng, Kiểm Thử & Demo (TV4)
+# Tài Liệu Luồng Sử Dụng, Kiểm Thử & Demo Cổng BI & AI (TV4)
 
-**Phân hệ:** Giao diện và trải nghiệm (Streamlit)  
-**Thành viên phụ trách:** Trịnh Khắc Hưng (2351160526 — TV4)  
-**Nhánh phát triển:** `feature/hungw-frontend-streamlit`
+**Phân hệ:** Giao diện Streamlit & Tích hợp Hệ thống (100% Read-only, 0 CRUD)  
+**Thành viên phụ trách:** Trịnh Khắc Hưng (`2351160526` — TV4)  
+**Tích hợp trực tiếp:** Dữ liệu TV1 (`listings.csv` 672 tin, 36 cột) • BI/Data Mart TV2 (`SupabaseProvider` + 3 Dashboard Superset) • AI/RAG TV3 (`src/backend/ai/`)
 
 ---
 
-## 1. Sơ Đồ Luồng Sử Dụng Trọn Vẹn (TV4-02)
+## 1. Kiến trúc 4 Tab & Bộ lọc chung
 
 ```text
-[Giới thiệu & Chế độ Mẫu/Thực]
+[Sidebar: Bộ lọc Quận / Loại phòng / Cơ sở giá / Nguồn + Superset URL + GEMINI_API_KEY]
         │
-        ▼
-[Nhập nhu cầu] ──(Đặt lại)──► [Xóa điều kiện & kết quả cũ]
-        │
-  (Tìm phòng gợi ý)
-        │
-        ├──(Lỗi nhập)──────────────► [Thông báo lỗi gần trường nhập]
-        ├──(Chế độ mẫu chưa có)────► [Báo rõ chưa mô phỏng, không tự tính điểm]
-        ├──(no_match)──────────────► [Gợi ý nới điều kiện, chỉ chạy lại khi xác nhận]
-        │
-        ▼ (ok)
-[Danh sách kết quả] ──(Đổi tiêu chí chưa tìm lại)──► [Đánh dấu kết quả cũ (stale)]
-        │
-        ├──► [Chi tiết phòng] (Nối theo listing_id, tách tiền thuê/phí/cọc, tiện ích 3 trạng thái)
-        ├──► [So sánh 2–4 phòng] (Cảnh báo khác cơ sở giá, thấy phần thiếu dữ liệu)
-        └──► [Bản đồ vị trí] (Phân biệt exact / centroid / missing; không vẽ tại 0,0)
+        ├──► Tab 1 — Dashboard BI (TV2): Nhúng 3 Dashboard Superset (8089) hoặc xem Data Mart Preview
+        ├──► Tab 2 — Phân tích AI / ML (TV3): MAE/RMSE/R², Permutation Importance, K-Means, Định giá tham chiếu, Bất thường giá
+        ├──► Tab 3 — Chatbot RAG + Gemini (TV3): Executive Summary theo lát cắt, hỏi đáp có dẫn chứng mã tin thật
+        └──► Tab 4 — Tra cứu Dữ liệu Sạch (TV1): Lọc theo cờ chất lượng, xem chi tiết 36 trường (thuê/cọc/phí lồng/tiện ích)
 ```
 
 ---
 
-## 2. Bảng Kiểm Tra Trạng Thái Giao Diện
+## 2. Kiểm thử trước bàn giao
 
-| Trạng thái | Hành vi đã cài đặt |
-| :--- | :--- |
-| `invalid_request` | Báo lỗi rõ ràng, giữ nguyên giá trị người dùng đã nhập |
-| `ok` | Giữ đúng thứ hạng từ TV3/mẫu, hiển thị lý do, cảnh báo và điểm thành phần |
-| `no_match` | Báo không có phòng phù hợp, gợi ý nới điều kiện, không tự động đổi tiêu chí |
-| `unsimulated_mock` | Báo rõ yêu cầu chưa có hồ sơ giả lập, không tự viết thuật toán thay TV3 |
-| `module_error` | Báo lỗi mô-đun/schema ở chế độ thực, không âm thầm chuyển sang điểm giả lập |
-| `results_stale` | Đánh dấu cảnh báo khi người dùng sửa form mà chưa nhấn Tìm lại |
+1. Chạy kiểm tra tự động TV4 (`compile` cú pháp + kiểm tra fixture + unit test):
+   ```bash
+   python nhom11-65httt/src/frontend/scripts/run_checks.py
+   ```
+2. Khởi chạy giao diện Streamlit (khuyến nghị chạy bằng môi trường Python đã cài `scikit-learn` và `google-genai` từ `src/frontend/requirements.txt`):
+   ```bash
+   streamlit run nhom11-65httt/src/frontend/app.py
+   ```
 
 ---
 
-## 3. Kịch Bản Demo & Kiểm Thử Trước Bàn Giao (TV4-10)
+## 3. Kịch bản Demo 4 Tab (Read-only)
 
-1. Chạy kiểm tra tự động:
-   ```bash
-   cd nhom11-65httt/src/frontend
-   python scripts/run_checks.py
-   ```
-2. Khởi chạy ứng dụng chế độ mẫu:
-   ```bash
-   streamlit run app.py
-   ```
-3. Thực hiện luồng trình bày:
-   - Chọn hồ sơ **Sinh viên ĐH Thủy lợi - Ngân sách <= 4.000.000 đ/tháng** $\rightarrow$ nhấn **Tìm phòng gợi ý**.
-   - Mở chi tiết **MOCK-006** để minh họa trường hợp **thiếu tiền cọc, thiếu diện tích, thiếu phí và cờ nghi ngờ trùng lặp**.
-   - Thêm **MOCK-001** và **MOCK-006** vào tab **So sánh** để xem bảng đối chiếu đánh đổi.
-   - Chuyển sang hồ sơ **Khu vực Cầu Giấy / Đống Đa** $\rightarrow$ mở tab **Bản đồ vị trí** để xem phân biệt tọa độ chính xác (**MOCK-007**) và tin thiếu tọa độ (**MOCK-003** không vẽ điểm giả).
-   - Chọn hồ sơ **Kịch bản không có kết quả** để minh họa trạng thái `no_match`.
+1. **Tab 1 — Dashboard BI (TV2):** Kiểm tra trạng thái Apache Superset (`http://localhost:8089`). Khi Superset bật, xem trực tiếp 3 dashboard (`phongtro-market`, `phongtro-affordability`, `phongtro-quality`); khi chưa bật Docker/Supabase, xem ngay bảng trung vị theo quận (`Đống Đa: 3.850.000 đ`, `Cầu Giấy: 3.800.000 đ`, `Thanh Xuân: 3.800.000 đ`), độ phủ ngân sách và chỉ số chất lượng dữ liệu.
+2. **Tab 2 — Phân tích AI / ML (TV3):** Trình bày chỉ số `RandomForestRegressor` (`MAE`, `RMSE`, `R²`) so với Baseline, yếu tố tác động giá, 3 phân khúc K-Means, thử form **Ước lượng giá tham chiếu AI**, và xem Top tin giá thấp/cao bất thường kèm cảnh báo kiểm chứng.
+3. **Tab 3 — Trợ lý AI Hỏi đáp (TV3):** Chọn câu hỏi mẫu (ví dụ *"Với ngân sách dưới 3 triệu/tháng..."*) hoặc bấm **Sinh tóm tắt điều hành** — chứng minh kết quả kèm **Khối dẫn chứng dữ liệu thật** và hoạt động ổn định cả khi có hoặc không có `GEMINI_API_KEY`.
+4. **Tab 4 — Tra cứu Dữ liệu Sạch (TV1):** Lọc theo cờ `POSSIBLE_DUPLICATE` hoặc `MISSING_POSTED_AT`, mở chi tiết 1 tin đăng để minh họa tách biệt tiền thuê / tiền cọc, biểu phí lồng (`known` / `free` / `included` / `unknown`) và tiện ích 3 trạng thái (`Có` / `Không có` / `Chưa biết`).

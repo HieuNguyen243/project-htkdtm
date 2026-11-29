@@ -1,10 +1,11 @@
 
 from pathlib import Path
+import json
 import pandas as pd
 
 
 class DataRepository:
-    """Quản lý dữ liệu thị trường phòng trọ từ nguồn TV1."""
+    """Quản lý dữ liệu thị trường phòng trọ từ nguồn TV1 hoặc bản ghi đã lọc."""
 
     REQUIRED_COLUMNS = {
         "listing_id",
@@ -22,9 +23,16 @@ class DataRepository:
         "quality_flags_json",
     }
 
-    def __init__(self, csv_path=None):
-        project_dir = Path(__file__).resolve().parents[3]
+    def __init__(self, csv_path=None, records=None):
+        self._data = None
+        if records is not None:
+            self.csv_path = Path(csv_path) if csv_path else None
+            self._data = self._normalize_dataframe(
+                records.copy() if isinstance(records, pd.DataFrame) else pd.DataFrame(records)
+            )
+            return
 
+        project_dir = Path(__file__).resolve().parents[3]
         self.csv_path = (
             Path(csv_path)
             if csv_path
@@ -36,7 +44,53 @@ class DataRepository:
                 f"Khong tim thay du lieu TV1: {self.csv_path}"
             )
 
-        self._data = None
+    @classmethod
+    def from_records(cls, records):
+        """Khởi tạo DataRepository trực tiếp từ danh sách dict hoặc DataFrame."""
+        return cls(records=records)
+
+    @staticmethod
+    def _serialize_json_col(series, default_value):
+        return [
+            value if isinstance(value, str) else json.dumps(value if value is not None else default_value, ensure_ascii=False)
+            for value in series
+        ]
+
+    def _normalize_dataframe(self, df):
+        """Chuẩn hóa kiểu số và các cột JSON khi nhận từ CSV hoặc dict đã parse."""
+        result = df.copy()
+        if result.empty:
+            for col in self.REQUIRED_COLUMNS:
+                if col not in result.columns:
+                    result[col] = pd.Series(dtype="object")
+            return result
+
+        # Hỗ trợ dữ liệu đã parse từ frontend provider (amenities/fees/quality_flags)
+        json_aliases = [
+            ("amenities_json", "amenities", {}),
+            ("fees_json", "fees", {}),
+            ("quality_flags_json", "quality_flags", []),
+        ]
+        for json_col, parsed_col, default_val in json_aliases:
+            if json_col not in result.columns and parsed_col in result.columns:
+                result[json_col] = self._serialize_json_col(result[parsed_col], default_val)
+
+        if "duplicate_status" not in result.columns:
+            result["duplicate_status"] = "unique"
+
+        missing = self.REQUIRED_COLUMNS - set(result.columns)
+        if missing:
+            raise ValueError(
+                f"Thieu cot du lieu bat buoc: {sorted(missing)}"
+            )
+
+        result["rent_vnd_month"] = pd.to_numeric(
+            result["rent_vnd_month"], errors="coerce"
+        )
+        result["area_m2"] = pd.to_numeric(
+            result["area_m2"], errors="coerce"
+        )
+        return result
 
     def load_listings(self):
         """Đọc toàn bộ dữ liệu, không chỉnh sửa file CSV gốc."""
@@ -47,22 +101,7 @@ class DataRepository:
                 encoding="utf-8-sig",
                 low_memory=False
             )
-
-            missing = self.REQUIRED_COLUMNS - set(df.columns)
-
-            if missing:
-                raise ValueError(
-                    f"Thieu cot du lieu bat buoc: {sorted(missing)}"
-                )
-
-            df["rent_vnd_month"] = pd.to_numeric(
-                df["rent_vnd_month"], errors="coerce"
-            )
-            df["area_m2"] = pd.to_numeric(
-                df["area_m2"], errors="coerce"
-            )
-
-            self._data = df
+            self._data = self._normalize_dataframe(df)
 
         return self._data.copy()
 

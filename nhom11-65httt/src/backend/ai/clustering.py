@@ -58,9 +58,25 @@ def build_clustering_data(df):
     return data
 
 
-def run_market_clustering():
-    df = DataRepository().get_ml_price_data()
-    data = build_clustering_data(df)
+def run_market_clustering(repository=None, min_valid_area=5.0):
+    repository = repository or DataRepository()
+    raw_df = repository.get_ml_price_data()
+    valid_df = raw_df[raw_df["area_m2"] >= float(min_valid_area)].copy()
+    excluded_area_outliers = int(len(raw_df) - len(valid_df))
+
+    if len(valid_df) < 4:
+        return {
+            "method": "KMeans",
+            "features": ["rent_vnd_month", "area_m2", "rent_per_m2", "known_amenities"],
+            "dataset_size": int(len(valid_df)),
+            "excluded_area_outliers": excluded_area_outliers,
+            "evaluations": [],
+            "selected_k": 0,
+            "selected_silhouette": None,
+            "segments": [],
+        }
+
+    data = build_clustering_data(valid_df)
 
     features = [
         "rent_vnd_month",
@@ -81,8 +97,9 @@ def run_market_clustering():
     )
 
     evaluations = []
+    candidate_ks = [k for k in [3, 4] if k < len(data)]
 
-    for k in [3, 4]:
+    for k in candidate_ks:
         model = KMeans(
             n_clusters=k,
             random_state=42,
@@ -90,29 +107,38 @@ def run_market_clustering():
         )
 
         labels = model.fit_predict(X_scaled)
+        counts = np.bincount(labels)
 
         evaluations.append({
             "k": k,
             "silhouette_score": round(
                 float(silhouette_score(X_scaled, labels)), 4
             ),
+            "min_cluster_size": int(counts.min()),
             "model": model,
             "labels": labels,
         })
 
+    # Ưu tiên k không tạo cụm đơn lẻ bất thường; chọn Silhouette cao nhất
+    balanced = [item for item in evaluations if item["min_cluster_size"] >= 5]
+    pool = balanced or evaluations
     best = max(
-        evaluations,
+        pool,
         key=lambda item: item["silhouette_score"]
     )
 
     data["cluster"] = best["labels"]
 
-    profiles = []
+    raw_profiles = []
+    total_valid = len(data) or 1
 
     for cluster_id, group in data.groupby("cluster"):
-        profiles.append({
+        raw_profiles.append({
             "cluster_id": int(cluster_id),
             "listing_count": int(len(group)),
+            "share_pct": round(len(group) / total_valid * 100, 1),
+            "min_rent": round(float(group["rent_vnd_month"].min()), 0),
+            "max_rent": round(float(group["rent_vnd_month"].max()), 0),
             "median_rent": round(
                 float(group["rent_vnd_month"].median()), 0
             ),
@@ -127,14 +153,35 @@ def run_market_clustering():
             ),
         })
 
+    # Sắp xếp phân khúc từ giá thấp đến cao và gán nhãn theo đặc trưng thực tế
+    raw_profiles.sort(key=lambda item: item["median_rent"])
+    max_area_idx = max(range(len(raw_profiles)), key=lambda i: raw_profiles[i]["median_area"]) if raw_profiles else -1
+    max_unit_idx = max(range(len(raw_profiles)), key=lambda i: raw_profiles[i]["median_rent_per_m2"]) if raw_profiles else -1
+
+    profiles = []
+    for idx, prof in enumerate(raw_profiles):
+        if idx == 0:
+            label = "Bình dân tiết kiệm"
+        elif idx == max_area_idx and prof["median_area"] >= 35:
+            label = "Diện tích rộng (Đơn giá/m² thấp)"
+        elif idx == max_unit_idx:
+            label = "Studio / Nhiều tiện nghi (Đơn giá/m² cao)"
+        else:
+            label = "Trung cấp phổ biến"
+        prof["segment_index"] = idx + 1
+        prof["segment_name"] = f"Phân khúc {idx + 1}: {label}"
+        profiles.append(prof)
+
     return {
         "method": "KMeans",
         "features": features,
         "dataset_size": int(len(data)),
+        "excluded_area_outliers": excluded_area_outliers,
         "evaluations": [
             {
                 "k": item["k"],
                 "silhouette_score": item["silhouette_score"],
+                "min_cluster_size": item["min_cluster_size"],
             }
             for item in evaluations
         ],
