@@ -97,7 +97,7 @@ def render_bi_view(
                         )
 
             if market_data:
-                st.markdown("#### Bảng chỉ số giá thuê chi tiết theo Quận và Loại phòng:")
+                st.markdown("#### Bảng chỉ số giá thuê theo Quận và Loại phòng (`price_basis = 'room'`):")
                 table_rows = [
                     {
                         "Quận": r.get("district"),
@@ -106,7 +106,11 @@ def render_bi_view(
                         "Giá trung vị": format_vnd(r.get("median_rent")),
                         "Giá trung bình": format_vnd(r.get("avg_rent")),
                         "Khoảng giá (Min - Max)": f"{format_vnd(r.get('min_rent'))} – {format_vnd(r.get('max_rent'))}",
-                        "Đơn giá/m² trung vị": format_vnd(r.get("median_rent_per_m2")) + "/m²",
+                        "Đơn giá/m² trung vị": (
+                            format_vnd(r.get("median_rent_per_m2")) + "/m²"
+                            if r.get("median_rent_per_m2") is not None
+                            else "Chưa có dữ liệu"
+                        ),
                     }
                     for r in market_data
                 ]
@@ -154,6 +158,25 @@ def render_bi_view(
                 f"Hiện tại có khoảng **{aff_data.get('under_3m_pct', 0)}%** tổng nguồn cung phòng trọ đáp ứng được mức trần này."
             )
 
+            aff_dist = supabase_provider.get_affordability_by_district(price_basis="room")
+            if aff_dist:
+                st.markdown("#### So sánh khả năng chi trả theo Quận (`mart_affordability_by_district`):")
+                st.dataframe(
+                    [
+                        {
+                            "Quận": r["district"],
+                            "Số tin phòng": r["total_listings"],
+                            "≤ 2 triệu": f"{r['under_2m_count']} ({r['under_2m_pct']}%)",
+                            "≤ 3 triệu": f"{r['under_3m_count']} ({r['under_3m_pct']}%)",
+                            "≤ 4 triệu": f"{r['under_4m_count']} ({r['under_4m_pct']}%)",
+                            "≤ 5 triệu": f"{r['under_5m_count']} ({r['under_5m_pct']}%)",
+                            "Có thông tin cọc": f"{r['listings_with_deposit_count']} ({r['listings_with_deposit_pct']}%)",
+                        }
+                        for r in aff_dist
+                    ],
+                    width="stretch",
+                )
+
     # Tab 1.3: Data Quality Analysis
     with tabs[2]:
         d_info = SUPERSET_DASHBOARDS[2]
@@ -190,6 +213,25 @@ def render_bi_view(
                 st.metric("Thiếu biểu phí phụ trội", f"{dq_data.get('missing_fees_pct', 0)}%", f"{dq_data.get('missing_fees_count', 0)} tin")
             with q4:
                 st.metric("Cờ nghi trùng lặp", f"{dq_data.get('possible_duplicate_pct', 0)}%", f"{dq_data.get('possible_duplicate_count', 0)} tin")
+
+            dq_src = supabase_provider.get_data_quality_by_source()
+            if dq_src:
+                st.markdown("#### Chất lượng dữ liệu theo nguồn thu thập (`mart_data_quality_by_source`):")
+                st.dataframe(
+                    [
+                        {
+                            "Nguồn tin": r["source_name"],
+                            "Tổng tin": r["total_records"],
+                            "Thiếu phường": f"{r['missing_ward_count']} ({r['missing_ward_pct']}%)",
+                            "Thiếu ngày đăng": f"{r['missing_posted_count']} ({r['missing_posted_pct']}%)",
+                            "Thiếu phí": f"{r['missing_fees_count']} ({r['missing_fees_pct']}%)",
+                            "Thiếu toàn bộ tiện ích": f"{r['missing_amenities_count']} ({r['missing_amenities_pct']}%)",
+                            "Nghi trùng": f"{r['suspected_duplicate_count']} ({r['suspected_duplicate_pct']}%)",
+                        }
+                        for r in dq_src
+                    ],
+                    width="stretch",
+                )
 
             st.warning(
                 "⚠️ **Cảnh báo chất lượng dữ liệu TV1:** 100% tin thu thập từ các website hiện tại chỉ có tọa độ khu vực (`geo_confidence = 'area_only'`), "

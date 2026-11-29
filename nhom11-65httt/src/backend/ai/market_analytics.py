@@ -30,6 +30,8 @@ class MarketAnalytics:
 
     @staticmethod
     def _safe_json(value):
+        if isinstance(value, dict):
+            return value
         try:
             result = json.loads(value) if isinstance(value, str) else {}
             return result if isinstance(result, dict) else {}

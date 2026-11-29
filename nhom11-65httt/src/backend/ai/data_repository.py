@@ -1,11 +1,31 @@
 
 from pathlib import Path
 import json
+import os
+import sys
+import urllib.parse
+import urllib.request
 import pandas as pd
 
 
+def _read_bi_env(path):
+    values = {}
+    if not path.is_file():
+        return values
+    try:
+        for raw_line in path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            values[k.strip()] = v.strip().strip('"').strip("'")
+    except Exception:
+        return {}
+    return values
+
+
 class DataRepository:
-    """Quản lý dữ liệu thị trường phòng trọ từ nguồn TV1 hoặc bản ghi đã lọc."""
+    """Quản lý dữ liệu thị trường phòng trọ từ nguồn TV1, bản ghi đã lọc hoặc Supabase Cloud TV2."""
 
     REQUIRED_COLUMNS = {
         "listing_id",
@@ -23,10 +43,13 @@ class DataRepository:
         "quality_flags_json",
     }
 
-    def __init__(self, csv_path=None, records=None):
+    def __init__(self, csv_path=None, records=None, source_mode="csv_local"):
         self._data = None
+        self.source_mode = source_mode
         if records is not None:
             self.csv_path = Path(csv_path) if csv_path else None
+            if source_mode == "csv_local":
+                self.source_mode = "records"
             self._data = self._normalize_dataframe(
                 records.copy() if isinstance(records, pd.DataFrame) else pd.DataFrame(records)
             )
@@ -45,9 +68,67 @@ class DataRepository:
             )
 
     @classmethod
-    def from_records(cls, records):
+    def from_records(cls, records, source_mode="records"):
         """Khởi tạo DataRepository trực tiếp từ danh sách dict hoặc DataFrame."""
-        return cls(records=records)
+        return cls(records=records, source_mode=source_mode)
+
+    @classmethod
+    def from_supabase(cls, supabase_url=None, supabase_anon_key=None, fallback_csv_path=None):
+        """Đọc mart_listings từ Supabase (REST API hoặc PG Reader TV2), tự động fallback CSV nếu chưa cấu hình."""
+        project_dir = Path(__file__).resolve().parents[3]
+        bi_dir = Path(__file__).resolve().parents[1] / "bi"
+        api_env = _read_bi_env(bi_dir / ".env.api")
+        reader_env = _read_bi_env(bi_dir / ".env.reader")
+
+        url = (supabase_url if supabase_url is not None else (os.getenv("SUPABASE_URL") or api_env.get("SUPABASE_URL", ""))).rstrip("/")
+        key = supabase_anon_key if supabase_anon_key is not None else (os.getenv("SUPABASE_ANON_KEY") or api_env.get("SUPABASE_ANON_KEY", ""))
+
+        # 1. Thử Supabase REST API (/rest/v1/mart_listings)
+        if url and key:
+            headers = {
+                "apikey": key,
+                "Authorization": f"Bearer {key}",
+                "Accept": "application/json",
+            }
+            all_rows = []
+            offset = 0
+            page_size = 1000
+            try:
+                while True:
+                    query = urllib.parse.urlencode({"select": "*", "limit": page_size, "offset": offset})
+                    req = urllib.request.Request(f"{url}/rest/v1/mart_listings?{query}", headers=headers)
+                    with urllib.request.urlopen(req, timeout=10.0) as resp:
+                        if resp.status != 200:
+                            all_rows = []
+                            break
+                        batch = json.loads(resp.read().decode("utf-8"))
+                        if not isinstance(batch, list):
+                            all_rows = []
+                            break
+                        all_rows.extend(batch)
+                        if len(batch) < page_size:
+                            break
+                        offset += page_size
+                if all_rows:
+                    return cls(records=all_rows, source_mode="supabase_rest")
+            except Exception:
+                pass
+
+        # 2. Thử PostgreSQL Reader (cloud_database.py của TV2) nếu có BI_DB_PASSWORD
+        if os.getenv("BI_DB_PASSWORD") or reader_env.get("BI_DB_PASSWORD"):
+            try:
+                if str(bi_dir) not in sys.path:
+                    sys.path.insert(0, str(bi_dir))
+                from cloud_database import fetch_mart
+
+                rows = fetch_mart("mart_listings")
+                if rows:
+                    return cls(records=rows, source_mode="supabase_pg")
+            except Exception:
+                pass
+
+        # 3. Fallback an toàn về tệp sạch TV1
+        return cls(csv_path=fallback_csv_path or (project_dir / "data" / "listings.csv"), source_mode="csv_local")
 
     @staticmethod
     def _serialize_json_col(series, default_value):
@@ -57,7 +138,7 @@ class DataRepository:
         ]
 
     def _normalize_dataframe(self, df):
-        """Chuẩn hóa kiểu số và các cột JSON khi nhận từ CSV hoặc dict đã parse."""
+        """Chuẩn hóa kiểu số và các cột JSON khi nhận từ CSV, UI hoặc Supabase JSONB."""
         result = df.copy()
         if result.empty:
             for col in self.REQUIRED_COLUMNS:
@@ -65,14 +146,16 @@ class DataRepository:
                     result[col] = pd.Series(dtype="object")
             return result
 
-        # Hỗ trợ dữ liệu đã parse từ frontend provider (amenities/fees/quality_flags)
+        # Hỗ trợ cả dict/list JSONB từ Supabase lẫn cột đã parse (amenities/fees/quality_flags)
         json_aliases = [
             ("amenities_json", "amenities", {}),
             ("fees_json", "fees", {}),
             ("quality_flags_json", "quality_flags", []),
         ]
         for json_col, parsed_col, default_val in json_aliases:
-            if json_col not in result.columns and parsed_col in result.columns:
+            if json_col in result.columns:
+                result[json_col] = self._serialize_json_col(result[json_col], default_val)
+            elif parsed_col in result.columns:
                 result[json_col] = self._serialize_json_col(result[parsed_col], default_val)
 
         if "duplicate_status" not in result.columns:

@@ -1,4 +1,5 @@
 
+import json
 import os
 import sys
 import unittest
@@ -124,6 +125,50 @@ class MarketAnalyticsTests(unittest.TestCase):
         self.assertIn("104", joined)
         self.assertIn("4,800,000", joined)
         self.assertNotIn("35%", joined)
+
+    def test_from_supabase_normalizes_jsonb_payloads(self):
+        mock_rows = [
+            {
+                "listing_id": "phongtro123:sb1",
+                "title": "Phòng khép kín Cầu Giấy",
+                "description_clean": "Có điều hòa và bình nóng lạnh",
+                "room_type": "self_contained",
+                "area_m2": 24,
+                "rent_vnd_month": 3_600_000,
+                "price_basis": "room",
+                "amenities_json": {"air_conditioner": True, "water_heater": True, "wifi": None},
+                "fees_json": {"electricity": {"amount": 4000, "status": "known"}},
+                "district": "Cầu Giấy",
+                "ward": "Dịch Vọng",
+                "geo_confidence": "area_only",
+                "duplicate_status": "unique",
+                "quality_flags_json": ["GEO_AREA_ONLY"],
+            }
+        ]
+
+        class FakeResp:
+            status = 200
+
+            def read(self):
+                return json.dumps(mock_rows).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return None
+
+        with patch("urllib.request.urlopen", return_value=FakeResp()):
+            repo = DataRepository.from_supabase(
+                supabase_url="https://demo.supabase.co",
+                supabase_anon_key="anon-demo",
+            )
+        self.assertEqual(repo.source_mode, "supabase_rest")
+        df = repo.get_room_listings()
+        self.assertEqual(len(df), 1)
+        self.assertIsInstance(df.iloc[0]["amenities_json"], str)
+        analytics = run_market_analytics(repository=repo)
+        self.assertEqual(analytics["amenities"][0]["yes_count"], 1)
 
 
 if __name__ == "__main__":

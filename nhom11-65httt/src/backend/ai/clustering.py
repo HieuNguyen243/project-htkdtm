@@ -37,12 +37,15 @@ def build_clustering_data(df):
     yes_counts = []
 
     for value in data["amenities_json"]:
-        try:
-            item = json.loads(value) if isinstance(value, str) else {}
-            if not isinstance(item, dict):
+        if isinstance(value, dict):
+            item = value
+        else:
+            try:
+                item = json.loads(value) if isinstance(value, str) else {}
+                if not isinstance(item, dict):
+                    item = {}
+            except (ValueError, TypeError):
                 item = {}
-        except (ValueError, TypeError):
-            item = {}
 
         known = [
             item.get(key) for key in AMENITIES

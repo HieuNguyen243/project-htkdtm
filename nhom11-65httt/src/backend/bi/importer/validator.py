@@ -2,11 +2,15 @@ import csv
 import json
 import hashlib
 
+import os
 from datetime import datetime, date
 from decimal import Decimal
 from pathlib import Path
 
-from .config import SCHEMA_VERSION
+try:
+    from .config import SCHEMA_VERSION
+except RuntimeError:
+    SCHEMA_VERSION = os.getenv("SCHEMA_VERSION", "1.0.0-draft.1")
 
 
 FIELDS = """

@@ -6,6 +6,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1]
 if str(FRONTEND_DIR) not in sys.path:
@@ -192,6 +193,136 @@ class UiHelperTests(unittest.TestCase):
         self.assertEqual(metrics["status"], "insufficient_data")
         self.assertEqual(metrics["sample_size"], 0)
         self.assertIsNone(metrics["r2_score"])
+
+    def test_supabase_provider_parses_live_rest_mart_contracts(self) -> None:
+        mock_payloads = {
+            "mart_listings": [
+                {
+                    "listing_id": "phongtro123:999001",
+                    "source_name": "phongtro123",
+                    "source_url": "https://phongtro123.com/999001",
+                    "title": "Phòng khép kín mẫu từ Supabase",
+                    "description_clean": "Có điều hòa, nóng lạnh",
+                    "room_type": "self_contained",
+                    "area_m2": 24.0,
+                    "rent_vnd_month": 3_600_000,
+                    "price_basis": "room",
+                    "deposit_vnd": None,
+                    "deposit_months": None,
+                    "fees_json": {"electricity": {"amount": 4000, "status": "known", "unit": "vnd_per_kwh"}},
+                    "amenities_json": {"air_conditioner": True, "wifi": None},
+                    "district": "Đống Đa",
+                    "ward": "Láng Hạ",
+                    "address_clean": "Láng Hạ, Đống Đa",
+                    "geo_confidence": "area_only",
+                    "duplicate_status": "suspected",
+                    "quality_flags_json": ["GEO_AREA_ONLY", "POSSIBLE_DUPLICATE"],
+                    "posted_date": None,
+                    "collected_at": "2026-11-29T10:00:00+07:00",
+                }
+            ],
+            "mart_market_summary": [
+                {
+                    "district": "Đống Đa",
+                    "room_type": "self_contained",
+                    "price_basis": "room",
+                    "listing_count": 50,
+                    "valid_price_count": 50,
+                    "min_rent": 2_800_000,
+                    "avg_rent": 3_750_000,
+                    "median_rent": 3_600_000,
+                    "max_rent": 5_500_000,
+                    "median_rent_per_m2": 150_000,
+                },
+                {
+                    "district": "Đống Đa",
+                    "room_type": "shared_place",
+                    "price_basis": "person",
+                    "listing_count": 5,
+                    "valid_price_count": 5,
+                    "min_rent": 1_200_000,
+                    "avg_rent": 1_500_000,
+                    "median_rent": 1_500_000,
+                    "max_rent": 1_800_000,
+                    "median_rent_per_m2": None,
+                },
+            ],
+            "mart_affordability_by_district": [
+                {
+                    "district": "Thanh Xuân",
+                    "price_basis": "room",
+                    "total_listings": 210,
+                    "valid_price_count": 210,
+                    "under_2m_count": 20,
+                    "under_2m_pct": "9.52",
+                    "under_3m_count": 75,
+                    "under_3m_pct": "35.71",
+                    "under_4m_count": 130,
+                    "under_4m_pct": "61.90",
+                    "under_5m_count": 180,
+                    "under_5m_pct": "85.71",
+                    "listings_with_deposit_count": 10,
+                    "listings_with_deposit_pct": "4.76",
+                }
+            ],
+            "mart_data_quality_by_source": [
+                {
+                    "source_name": "phongtro123",
+                    "total_records": 542,
+                    "missing_ward_count": 60,
+                    "missing_ward_pct": "11.07",
+                    "missing_posted_count": 0,
+                    "missing_posted_pct": "0.00",
+                    "missing_fees_count": 250,
+                    "missing_fees_pct": "46.13",
+                    "missing_amenities_count": 20,
+                    "missing_amenities_pct": "3.69",
+                    "suspected_duplicate_count": 50,
+                    "suspected_duplicate_pct": "9.23",
+                }
+            ],
+        }
+
+        class FakeResp:
+            status = 200
+
+            def __init__(self, payload: object) -> None:
+                self._raw = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self) -> "FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        def fake_urlopen(req: object, timeout: float = 5.0) -> FakeResp:
+            del timeout
+            url = getattr(req, "full_url", str(req))
+            for table, payload in mock_payloads.items():
+                if f"/rest/v1/{table}?" in url:
+                    return FakeResp(payload)
+            return FakeResp([])
+
+        sb = SupabaseProvider(supabase_url="https://demo.supabase.co", supabase_anon_key="anon-demo")
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            rows = sb.get_listings_list()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["fees"]["electricity"]["amount"], 4000)
+            self.assertIn("POSSIBLE_DUPLICATE", rows[0]["quality_flags"])
+            self.assertEqual(sb.get_status_summary()["connection_mode"], "supabase_rest")
+
+            summary = sb.get_market_summary(price_basis="room")
+            self.assertEqual(len(summary), 1)
+            self.assertEqual(summary[0]["room_type_label"], "Phòng khép kín")
+
+            aff_d = sb.get_affordability_by_district(price_basis="room")
+            self.assertEqual(aff_d[0]["under_3m_pct"], 35.71)
+
+            dq_s = sb.get_data_quality_by_source()
+            self.assertEqual(dq_s[0]["source_name"], "phongtro123")
 
 
 if __name__ == "__main__":
