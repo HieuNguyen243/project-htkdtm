@@ -33,3 +33,24 @@ LANGUAGES = {
 }
 
 BABEL_DEFAULT_LOCALE = "en"
+
+# Allow dashboard embedding from local Streamlit
+from copy import deepcopy
+from superset.config import TALISMAN_CONFIG as DEFAULT_TALISMAN_CONFIG
+
+TALISMAN_ENABLED = True
+
+TALISMAN_CONFIG = deepcopy(DEFAULT_TALISMAN_CONFIG)
+
+TALISMAN_CONFIG["frame_options"] = None
+
+TALISMAN_CONFIG["content_security_policy"]["frame-ancestors"] = [
+    "'self'",
+    "http://localhost:8501",
+    "http://127.0.0.1:8501",
+]
+
+TALISMAN_CONFIG["force_https"] = False
+
+SESSION_COOKIE_SAMESITE = "Lax"
+
