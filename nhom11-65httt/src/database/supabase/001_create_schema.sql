@@ -1,0 +1,11 @@
+BEGIN;
+
+CREATE SCHEMA IF NOT EXISTS raw;
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS audit;
+CREATE SCHEMA IF NOT EXISTS analytics;
+
+REVOKE ALL ON SCHEMA raw, core, audit, analytics
+FROM PUBLIC, anon, authenticated;
+
+COMMIT;

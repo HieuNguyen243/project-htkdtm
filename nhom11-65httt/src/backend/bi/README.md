@@ -124,3 +124,149 @@ Cần tiếp tục kiểm thử cài đặt từ bản clone mới và tích h�
 
 Phiên bản hiện tại sử dụng dữ liệu SYNTHETIC DEMO.
 Người dùng nhập mật khẩu Superset khi script yêu cầu.
+---
+
+## Triển khai BI với Supabase Cloud
+
+### 1. Công nghệ sử dụng
+
+- PostgreSQL trên Supabase.
+- Apache Superset 6.1.0.
+- Python 3.12.
+- Docker Compose.
+- Psycopg 3.
+
+### 2. Chuẩn bị môi trường
+
+Yêu cầu:
+- Python 3.12.
+- Docker Desktop.
+- Git.
+- Kết nối Internet.
+
+### 3. Cấu hình Supabase Reader
+
+    cp .env.reader.example .env.reader
+
+Điền BI_DB_PASSWORD bằng mật khẩu Reader
+được cung cấp riêng bởi TV2.
+
+Không commit file .env.reader lên GitHub.
+
+### 4. Cài đặt thư viện
+
+    python -m pip install -r requirements.txt
+    python -m pip install -r superset/requirements.txt
+
+### 5. Kiểm tra kết nối
+
+    python -c "from cloud_database import fetch_mart; print(len(fetch_mart('mart_listings')))"
+
+Kết quả tại batch v20261129_1139_bi_fix01: 672.
+
+### 6. Triển khai Superset Cloud
+
+File docker-compose.cloud.yml gồm hai service:
+
+- superset_meta: PostgreSQL lưu metadata Superset.
+- superset_bi: Apache Superset.
+
+Không cần tạo database phòng trọ local.
+Không cần import lại dữ liệu CSV.
+
+Script setup_bi_cloud.sh đang trong giai đoạn
+hoàn thiện và kiểm thử triển khai tự động.
+
+### 7. Xây dựng Dashboard
+
+Sau khi Superset đã chạy và có tài khoản Admin:
+
+    python superset/build_dashboards.py --url http://localhost:8089 --mode cloud --bootstrap
+
+### 8. Truy cập Dashboard
+
+- Superset: http://localhost:8089
+- D1: /superset/dashboard/phongtro-market/
+- D2: /superset/dashboard/phongtro-affordability/
+- D3: /superset/dashboard/phongtro-quality/
+
+### 9. Kết nối dành cho AI và Web
+
+Sử dụng module cloud_database.py.
+
+Các Data Mart được hỗ trợ:
+
+- mart_listings
+- mart_market_summary
+- mart_affordability
+- mart_data_quality
+
+TV3 và TV4 tự tích hợp module vào phân hệ tương ứng.
+
+### 10. Tài liệu liên quan
+
+- docs/bi/SUPABASE_HANDOVER.md
+- docs/bi/CLOUD_TEST_REPORT.md
+
+### 11. Bảo mật
+
+- Không commit mật khẩu và API Key.
+- Không sử dụng tài khoản Admin cho AI hoặc Web.
+- BI Reader chỉ được đọc dữ liệu được cấp quyền.
+- Không công khai dữ liệu thực tế khi chưa được phép.
+
+
+## Trien khai BI voi Supabase Cloud
+
+### Yeu cau
+
+- Docker Desktop va Docker Compose.
+- Python 3.12.
+- Thong tin ket noi Supabase Reader do TV2 cung cap.
+
+### Cai dat
+
+Tu thu muc src/backend/bi:
+
+    cp .env.example .env
+    cp .env.reader.example .env.reader
+
+Cau hinh mat khau Superset trong .env.
+Cau hinh BI_DB_PASSWORD trong .env.reader.
+
+Sau do chay:
+
+    bash setup_bi_cloud.sh
+
+Script tu dong:
+
+- Cai dat thu vien Python.
+- Kiem tra ket noi 6 Data Mart.
+- Khoi dong Superset va metadata database.
+- Khoi tao tai khoan Admin neu chua co.
+- Tao hoac cap nhat 3 Dashboard BI.
+
+Khong can tao PostgreSQL phong tro Local.
+Khong can import lai CSV tren tung may.
+
+### Dashboard
+
+- http://localhost:8089/superset/dashboard/phongtro-market/
+- http://localhost:8089/superset/dashboard/phongtro-affordability/
+- http://localhost:8089/superset/dashboard/phongtro-quality/
+
+### Pham vi KPI
+
+D1 va D2 phan tich gia thue theo phong (room).
+D3 danh gia chat luong toan bo du lieu.
+
+Batch hien tai gom 672 tin:
+- 650 tin thue theo phong.
+- 22 tin thue theo nguoi.
+
+### Bao mat
+
+Khong commit cac file .env chua thong tin ket noi.
+Khong cong khai du lieu khi chua duoc phep.
+TV3 va TV4 su dung ket noi Reader phia may chu.
+

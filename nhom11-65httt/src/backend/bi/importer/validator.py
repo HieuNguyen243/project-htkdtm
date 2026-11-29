@@ -21,6 +21,14 @@ duplicate_status is_representative listing_status
 record_status quality_flags_json
 """.split()
 
+LEGACY_FIELDS = FIELDS.copy()
+
+FIELDS.insert(3, "public_code")
+FIELDS.insert(
+    FIELDS.index("max_occupants") + 1,
+    "available_rooms"
+)
+
 
 def load_batch(csv_path, manifest_path):
     csv_path = Path(csv_path)
@@ -33,9 +41,8 @@ def load_batch(csv_path, manifest_path):
     if manifest["schema_version"] != SCHEMA_VERSION:
         raise ValueError("INVALID_SCHEMA")
 
-    # Giai doan hien tai chi nhap du lieu gia lap
-    if manifest["data_origin"] != "synthetic":
-        raise ValueError("ONLY_SYNTHETIC_DATA_ALLOWED")
+    if manifest["data_origin"] not in ("real", "synthetic"):
+        raise ValueError("INVALID_DATA_ORIGIN")
 
     if manifest["export_mode"] != "full":
         raise ValueError("UNSUPPORTED_EXPORT_MODE")
@@ -55,7 +62,12 @@ def load_batch(csv_path, manifest_path):
 
         reader = csv.DictReader(file)
 
-        if reader.fieldnames != FIELDS:
+        allowed_headers = [FIELDS]
+
+        if manifest["data_origin"] == "synthetic":
+            allowed_headers.append(LEGACY_FIELDS)
+
+        if reader.fieldnames not in allowed_headers:
             raise ValueError("INVALID_CSV_COLUMNS")
 
         rows = list(reader)
@@ -74,6 +86,9 @@ def validate_row(row):
         key: value.strip() if value.strip() else None
         for key, value in row.items()
     }
+
+    data.setdefault("public_code", None)
+    data.setdefault("available_rooms", None)
 
     required = [
         "listing_id",
@@ -106,6 +121,7 @@ def validate_row(row):
         "rent_vnd_month",
         "deposit_vnd",
         "max_occupants",
+        "available_rooms",
     ]
 
     for field in integer_fields:
@@ -149,6 +165,12 @@ def validate_row(row):
             raise ValueError(
                 f"INVALID_DEPOSIT: {field}"
             )
+
+    if (
+        data["available_rooms"] is not None
+        and data["available_rooms"] < 0
+    ):
+        raise ValueError("INVALID_AVAILABLE_ROOMS")
 
     allowed_values = {
         "price_basis": [

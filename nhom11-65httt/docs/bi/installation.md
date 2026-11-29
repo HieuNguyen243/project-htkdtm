@@ -113,3 +113,70 @@ Phiên bản mặc định sử dụng dữ liệu SYNTHETIC DEMO để phục v
 Dữ liệu thực tế chỉ được nhập sau khi có bộ dữ liệu hợp lệ và được phép sử dụng từ TV1.
 
 Không chia sẻ mật khẩu, Secret Key hoặc dữ liệu nguồn chưa được cấp quyền.
+
+## Hướng dẫn triển khai Supabase Cloud
+
+Đây là phương thức triển khai chính cho dữ liệu thực tế.
+
+### Yêu cầu môi trường
+
+- Git.
+- Python 3.12.
+- Docker Desktop.
+- Docker Compose.
+- Kết nối Internet.
+- Tài khoản PostgreSQL Reader được TV2 cung cấp.
+
+### Cấu hình
+
+Di chuyển đến thư mục src/backend/bi.
+
+Sao chép các file cấu hình mẫu:
+
+    cp -n .env.example .env
+    cp -n .env.reader.example .env.reader
+
+Điền mật khẩu Reader và cấu hình Superset.
+
+Không commit các file chứa mật khẩu.
+
+### Khởi chạy
+
+    bash setup_bi_cloud.sh
+
+Script thực hiện:
+
+1. Kiểm tra môi trường Docker.
+2. Kiểm tra cấu hình kết nối.
+3. Cài đặt thư viện Python.
+4. Kiểm tra 6 Data Mart trên Supabase.
+5. Khởi chạy Superset và metadata database.
+6. Khởi tạo tài khoản quản trị Superset.
+7. Tạo hoặc cập nhật 3 Dashboard BI.
+8. Hiển thị đường dẫn truy cập.
+
+### Truy cập Dashboard
+
+- Superset: http://localhost:8089
+- D1: /superset/dashboard/phongtro-market/
+- D2: /superset/dashboard/phongtro-affordability/
+- D3: /superset/dashboard/phongtro-quality/
+
+Không cần tạo hoặc nhập lại cơ sở dữ liệu phòng trọ local.
+
+PostgreSQL metadata của Superset vẫn được giữ lại
+để quản lý tài khoản, biểu đồ và Dashboard.
+
+### Kiểm thử
+
+    python tests/test_cloud_marts.py
+
+Kiểm thử REST API khi quyền truy cập được phê duyệt:
+
+    python tests/test_supabase_api.py
+
+Chi tiết cấu hình API xem API_HANDOVER.md.
+
+Hướng dẫn local ở các mục trước được giữ lại
+để phục vụ kiểm thử và phát triển.
+
