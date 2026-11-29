@@ -1,4 +1,4 @@
-"""Apache Superset BI integration view (TV4) with multi-dashboard embedding and offline fallback."""
+"""Apache Superset BI integration view (TV4) with multi-dashboard embedding and Data Mart fallback."""
 
 from __future__ import annotations
 
@@ -6,66 +6,44 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
 from config import DEFAULT_SUPERSET_URL, SUPERSET_DASHBOARDS
-from providers import DataProvider
-from ui.components import check_superset_health, format_room_type, is_safe_http_url
+from providers.supabase_provider import SupabaseProvider
+from ui.components import check_superset_health, format_room_type, format_vnd, is_safe_http_url
 
 
-def build_market_overview_df(listings: list[dict[str, Any]]) -> pd.DataFrame:
-    """Compute lightweight district-level summary from active listings for standalone BI preview."""
-    if not listings:
-        return pd.DataFrame()
-    df = pd.DataFrame(listings)
-    if "district" not in df.columns or "rent_vnd_month" not in df.columns:
-        return pd.DataFrame()
-    room_only = df[df.get("price_basis", "room") == "room"].copy()
-    if room_only.empty:
-        return pd.DataFrame()
-    summary = (
-        room_only.groupby("district", dropna=True)
-        .agg(
-            so_tin=("listing_id", "count"),
-            gia_tb_vnd=("rent_vnd_month", "mean"),
-            dien_tich_tb=("area_m2", "mean"),
-        )
-        .reset_index()
-    )
-    summary["gia_tb_vnd"] = summary["gia_tb_vnd"].round(0)
-    summary["dien_tich_tb"] = summary["dien_tich_tb"].round(1)
-    return summary
-
-
-def render_bi_view(provider: DataProvider, default_url: str = DEFAULT_SUPERSET_URL) -> None:
-    """Render Superset BI dashboard embedding, direct links, and standalone analytics preview."""
-    st.subheader("5. Phân hệ BI & Trực quan hóa Apache Superset")
+def render_bi_view(
+    supabase_provider: SupabaseProvider,
+    default_url: str = DEFAULT_SUPERSET_URL,
+) -> None:
+    """Render Tab 1: Superset BI dashboard embedding & Supabase Data Mart KPI preview (TV2)."""
+    st.header("📊 Phân hệ Báo cáo BI — Apache Superset & Data Mart (TV2)")
     st.caption(
-        "Tích hợp kết nối trực tiếp với 3 Dashboard BI do Thành viên 2 (Trần Thị Minh Thư) phát triển. "
-        "Nếu cụm Docker Superset chưa khởi động, giao diện hiển thị biểu đồ nội bộ để không làm gián đoạn trải nghiệm."
+        "Sản phẩm tích hợp từ **Thành viên 2 (Trần Thị Minh Thư)**: Gồm **3 Dashboard BI** (30 biểu đồ) trên Apache Superset "
+        "và các View tổng hợp Data Mart (`mart_market_summary`, `mart_affordability`, `mart_data_quality`)."
     )
 
     # 1. Configuration & Connection bar
     with st.container(border=True):
-        c_url, c_status, c_embed = st.columns([2.5, 1.2, 1.3])
+        c_url, c_status, c_embed = st.columns([2.5, 1.3, 1.2])
         with c_url:
             base_url = st.text_input(
                 "Địa chỉ máy chủ Apache Superset (Base URL):",
                 value=default_url,
-                help="Mặc định là http://localhost:8089 theo cấu hình Docker của TV2.",
+                help="Mặc định là http://localhost:8089 theo cấu hình setup_bi.sh của TV2.",
                 key="bi_superset_base_url",
             ).strip().rstrip("/")
         with c_status:
-            st.markdown("**Trạng thái kết nối:**")
+            st.markdown("**Trạng thái Apache Superset:**")
             is_online = check_superset_health(base_url)
             if is_online:
                 st.success("🟢 Superset Online (8089)")
             else:
-                st.warning("🟡 Superset Offline / Chưa bật")
+                st.warning("🟡 Superset Offline / Chưa bật Docker")
         with c_embed:
-            st.markdown("**Chế độ hiển thị:**")
+            st.markdown("**Chế độ nhúng:**")
             embed_mode = st.radio(
                 "Kiểu xem:",
                 options=["iframe", "links_only"],
@@ -74,84 +52,162 @@ def render_bi_view(provider: DataProvider, default_url: str = DEFAULT_SUPERSET_U
                 key="bi_embed_mode_radio",
             )
 
-    # 2. Tabs for the 3 TV2 Dashboards + Standalone Fallback
+    # 2. Tabs for the 3 TV2 Dashboards + Standalone Data Mart Preview
     tab_labels = [f"📊 {d['title']}" for d in SUPERSET_DASHBOARDS]
-    tab_labels.append("📈 Thống kê nội bộ (Standalone)")
+    tab_labels.append("📈 Dữ liệu tổng hợp Data Mart (TV2)")
 
     tabs = st.tabs(tab_labels)
 
-    for idx, d_info in enumerate(SUPERSET_DASHBOARDS):
-        with tabs[idx]:
-            slug = d_info["slug"]
-            dash_url = f"{base_url}/superset/dashboard/{slug}/?standalone=true"
-            full_dash_url = f"{base_url}/superset/dashboard/{slug}/"
+    # Tab 1.1: Market Analysis
+    with tabs[0]:
+        d_info = SUPERSET_DASHBOARDS[0]
+        slug = d_info["slug"]
+        full_dash_url = f"{base_url}/superset/dashboard/{slug}/"
+        dash_embed_url = f"{base_url}/superset/dashboard/{slug}/?standalone=true"
 
-            st.markdown(f"### {d_info['title']}")
-            st.write(f"- **Mô tả:** {d_info['description']}")
-            st.write(f"- **Cấu trúc:** {d_info['kpi_summary']}")
-            st.write(f"- **Dashboard Slug:** `{slug}` | **URL:** `{full_dash_url}`")
+        st.subheader(f"1. {d_info['title']}")
+        st.markdown(f"- **Mô tả:** {d_info['description']}")
+        st.markdown(f"- **Cấu trúc:** {d_info['kpi_summary']}")
+        st.markdown(f"- **Dashboard Slug:** `{slug}` | **URL:** `{full_dash_url}`")
 
-            # Link button
-            b_col1, b_col2 = st.columns([1.5, 3])
-            with b_col1:
-                st.link_button(
-                    f"🔗 Mở `{slug}` trong tab mới",
-                    url=full_dash_url,
-                    type="primary",
-                    use_container_width=True,
-                )
-            with b_col2:
-                if not is_online:
-                    st.caption(
-                        "💡 Hướng dẫn khởi chạy Superset: Mở Git Bash tại `src/backend/bi`, cấu hình `.env` và chạy `bash setup_bi.sh`."
-                    )
+        c_btn, _ = st.columns([1.5, 3.5])
+        with c_btn:
+            st.link_button(
+                f"🔗 Mở `{slug}` trên Superset (Tab mới)",
+                url=full_dash_url,
+                type="primary",
+                use_container_width=True,
+            )
 
-            if embed_mode == "iframe":
-                if not is_online:
-                    st.info(
-                        f"Khung nhúng sẵn sàng cho `{slug}`. Khi bạn chạy cụm Docker Superset tại cổng 8089, "
-                        "Dashboard sẽ tự động hiển thị trực tiếp bên dưới mà không cần tải lại trang."
-                    )
-                try:
-                    components.iframe(dash_url, height=720, scrolling=True)
-                except Exception as exc:
-                    st.error(f"Không thể nhúng iframe: {exc}")
-
-    # 3. Standalone Internal Analytics Tab
-    with tabs[-1]:
-        st.markdown("### Thống kê thị trường nội bộ (Hoạt động không phụ thuộc Superset/Docker)")
-        st.caption(
-            "Phân hệ này chạy trực tiếp từ dữ liệu ứng dụng hiện tại, đảm bảo luôn có báo cáo BI ngay cả khi môi trường Superset chưa cài đặt."
-        )
-
-        listings: list[dict[str, Any]] = []
-        if hasattr(provider, "_listings") and isinstance(provider._listings, dict):
-            listings = list(provider._listings.values())
-
-        summary_df = build_market_overview_df(listings)
-        if summary_df.empty:
-            st.info("Chưa đủ dữ liệu giá theo phòng để tổng hợp thống kê khu vực.")
+        if is_online and embed_mode == "iframe":
+            st.caption("Khung nhúng trực tiếp Apache Superset (standalone mode):")
+            components.iframe(dash_embed_url, height=750, scrolling=True)
         else:
-            col_tbl, col_chart = st.columns([1.3, 1])
-            with col_tbl:
-                st.dataframe(
-                    summary_df.rename(
-                        columns={
-                            "district": "Quận",
-                            "so_tin": "Số tin (theo phòng)",
-                            "gia_tb_vnd": "Giá thuê TB (VNĐ)",
-                            "dien_tich_tb": "Diện tích TB (m²)",
-                        }
-                    ),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            with col_chart:
-                st.markdown("**Giá thuê trung bình theo quận:**")
-                st.bar_chart(summary_df.set_index("district")["gia_tb_vnd"])
+            st.info("💡 **Xem trước nhanh từ Data Mart (khi Superset chưa bật):**")
+            market_data = supabase_provider.get_market_summary()
+            if market_data:
+                # District summary metrics
+                dist_summary: dict[str, list[float]] = {}
+                for m in market_data:
+                    dist = m.get("district", "Chưa rõ")
+                    dist_summary.setdefault(dist, []).append(m.get("median_rent", 0))
 
-            room_type_counts = pd.Series(
-                [format_room_type(item.get("room_type", "")) for item in listings]
-            ).value_counts()
-            st.markdown("**Cơ cấu nguồn cung theo loại phòng:**")
-            st.bar_chart(room_type_counts)
+                m_cols = st.columns(len(dist_summary) or 1)
+                for idx, (dist, rents) in enumerate(dist_summary.items()):
+                    with m_cols[idx % len(m_cols)]:
+                        avg_med = sum(rents) / len(rents) if rents else 0
+                        st.metric(
+                            label=f"Giá trung vị ({dist})",
+                            value=format_vnd(avg_med) + "/tháng",
+                        )
+
+                st.markdown("#### Bảng chỉ số giá thuê chi tiết theo Quận và Loại phòng:")
+                table_rows = [
+                    {
+                        "Quận": r.get("district"),
+                        "Loại phòng": r.get("room_type_label"),
+                        "Số tin": r.get("listing_count"),
+                        "Giá trung vị": format_vnd(r.get("median_rent")),
+                        "Giá trung bình": format_vnd(r.get("avg_rent")),
+                        "Khoảng giá (Min - Max)": f"{format_vnd(r.get('min_rent'))} – {format_vnd(r.get('max_rent'))}",
+                        "Đơn giá/m² trung vị": format_vnd(r.get("median_rent_per_m2")) + "/m²",
+                    }
+                    for r in market_data
+                ]
+                st.dataframe(table_rows, use_container_width=True)
+
+    # Tab 1.2: Affordability Analysis
+    with tabs[1]:
+        d_info = SUPERSET_DASHBOARDS[1]
+        slug = d_info["slug"]
+        full_dash_url = f"{base_url}/superset/dashboard/{slug}/"
+        dash_embed_url = f"{base_url}/superset/dashboard/{slug}/?standalone=true"
+
+        st.subheader(f"2. {d_info['title']}")
+        st.markdown(f"- **Mô tả:** {d_info['description']}")
+        st.markdown(f"- **Cấu trúc:** {d_info['kpi_summary']}")
+        st.markdown(f"- **Dashboard Slug:** `{slug}` | **URL:** `{full_dash_url}`")
+
+        c_btn, _ = st.columns([1.5, 3.5])
+        with c_btn:
+            st.link_button(
+                f"🔗 Mở `{slug}` trên Superset (Tab mới)",
+                url=full_dash_url,
+                type="primary",
+                use_container_width=True,
+            )
+
+        if is_online and embed_mode == "iframe":
+            st.caption("Khung nhúng trực tiếp Apache Superset (standalone mode):")
+            components.iframe(dash_embed_url, height=750, scrolling=True)
+        else:
+            st.info("💡 **Xem trước nhanh từ Data Mart Khả năng chi trả (`mart_affordability`):**")
+            aff_data = supabase_provider.get_affordability_stats()
+            k1, k2, k3, k4 = st.columns(4)
+            with k1:
+                st.metric("Phù hợp mức ≤ 2M", f"{aff_data.get('under_2m_pct', 0)}%", f"{aff_data.get('under_2m_count', 0)} tin")
+            with k2:
+                st.metric("Phù hợp mức ≤ 3M", f"{aff_data.get('under_3m_pct', 0)}%", f"{aff_data.get('under_3m_count', 0)} tin")
+            with k3:
+                st.metric("Phù hợp mức ≤ 4M", f"{aff_data.get('under_4m_pct', 0)}%", f"{aff_data.get('under_4m_count', 0)} tin")
+            with k4:
+                st.metric("Tin có quy định cọc", f"{aff_data.get('listings_with_deposit_pct', 0)}%", f"{aff_data.get('listings_with_deposit_count', 0)} tin")
+
+            st.write(
+                "📌 **Nhận định BI:** Mức giá **3 triệu đồng/tháng** là điểm gãy quan trọng về khả năng chi trả của sinh viên. "
+                f"Hiện tại có khoảng **{aff_data.get('under_3m_pct', 0)}%** tổng nguồn cung phòng trọ đáp ứng được mức trần này."
+            )
+
+    # Tab 1.3: Data Quality Analysis
+    with tabs[2]:
+        d_info = SUPERSET_DASHBOARDS[2]
+        slug = d_info["slug"]
+        full_dash_url = f"{base_url}/superset/dashboard/{slug}/"
+        dash_embed_url = f"{base_url}/superset/dashboard/{slug}/?standalone=true"
+
+        st.subheader(f"3. {d_info['title']}")
+        st.markdown(f"- **Mô tả:** {d_info['description']}")
+        st.markdown(f"- **Cấu trúc:** {d_info['kpi_summary']}")
+        st.markdown(f"- **Dashboard Slug:** `{slug}` | **URL:** `{full_dash_url}`")
+
+        c_btn, _ = st.columns([1.5, 3.5])
+        with c_btn:
+            st.link_button(
+                f"🔗 Mở `{slug}` trên Superset (Tab mới)",
+                url=full_dash_url,
+                type="primary",
+                use_container_width=True,
+            )
+
+        if is_online and embed_mode == "iframe":
+            st.caption("Khung nhúng trực tiếp Apache Superset (standalone mode):")
+            components.iframe(dash_embed_url, height=750, scrolling=True)
+        else:
+            st.info("💡 **Xem trước nhanh từ Data Mart Chất lượng dữ liệu (`mart_data_quality`):**")
+            dq_data = supabase_provider.get_data_quality_stats()
+            q1, q2, q3, q4 = st.columns(4)
+            with q1:
+                st.metric("Tọa độ chỉ biết cấp quận", f"{dq_data.get('area_only_geo_pct', 0)}%", f"{dq_data.get('area_only_geo_count', 0)} tin")
+            with q2:
+                st.metric("Thiếu ngày đăng nguồn", f"{dq_data.get('missing_posted_pct', 0)}%", f"{dq_data.get('missing_posted_count', 0)} tin")
+            with q3:
+                st.metric("Không ghi rõ tiền cọc", f"{dq_data.get('missing_deposit_pct', 0)}%", f"{dq_data.get('missing_deposit_count', 0)} tin")
+            with q4:
+                st.metric("Cờ nghi trùng lặp", f"{dq_data.get('possible_duplicate_pct', 0)}%", f"{dq_data.get('possible_duplicate_count', 0)} tin")
+
+            st.warning(
+                "⚠️ **Cảnh báo chất lượng dữ liệu TV1:** 100% tin thu thập từ các website hiện tại chỉ có tọa độ khu vực (`geo_confidence = 'area_only'`), "
+                "chưa định vị số nhà chính xác. Khi phân tích bản đồ hoặc tính khoảng cách đến trường học, cần lưu ý sai số cấp phường/quận."
+            )
+
+    # Tab 1.4: Standalone Data Mart Raw View
+    with tabs[3]:
+        st.subheader("Bảng chỉ số tổng hợp Data Mart Supabase (TV2)")
+        status = supabase_provider.get_status_summary()
+        st.write(f"- **Nguồn dữ liệu hiện hành:** `{status['source']}`")
+        st.write(f"- **Địa chỉ Supabase:** `{status['supabase_url']}`")
+        st.write(f"- **Tổng số bản ghi:** `{status['total_listings']}` tin")
+
+        summary_rows = supabase_provider.get_market_summary()
+        if summary_rows:
+            st.dataframe(summary_rows, use_container_width=True)

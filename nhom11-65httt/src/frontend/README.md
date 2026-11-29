@@ -1,73 +1,77 @@
-# Phân Hệ Giao Diện & Trải Nghiệm (TV4 — Streamlit)
+# Cổng Báo Cáo Phân Tích Thị Trường Phòng Trọ Sinh Viên (BI & AI) — Phân Hệ Streamlit (TV4)
 
-**Đề tài:** Hệ thống phân tích thị trường phòng trọ hỗ trợ sinh viên lựa chọn nơi ở  
-**Thành viên phụ trách:** Trịnh Khắc Hưng (2351160526 — TV4)  
-**Nhánh làm việc:** `feature/hungw-frontend-streamlit`
+**Học phần:** Hệ Thống Kinh Doanh Thông Minh (HTKDTM) — Lớp 65HTTT  
+**Giảng viên hướng dẫn:** ThS. Đỗ Oanh Cường  
+**Thành viên phụ trách:** Trịnh Khắc Hưng (MSV: `2351160526` — TV4: Giao diện Streamlit & Trải nghiệm tích hợp)  
+**Nhánh làm việc:** `feature/hungw-frontend-streamlit`  
+**Phiên bản:** `2.0.0-portal-bi-ai` (100% Read-only, 0 CRUD)
 
 ---
 
-## 1. Cấu Trúc Thư Mục `src/frontend/`
+## 1. Kiến Trúc & Cấu Trúc Thư Mục `src/frontend/`
+
+Ứng dụng được thiết kế theo đúng quy chuẩn môn học: đóng vai trò **Presentation Layer / Integration Portal** kết nối sản phẩm của cả 4 thành viên trong nhóm mà không lấn sân hay tự viết lại logic tính toán:
+- **TV1 (Nguyễn Ngọc Hiếu):** 672 tin sạch (36 cột chuẩn), bóc tách biểu phí lồng, 4 mã tọa độ, danh mục cờ chất lượng in hoa.
+- **TV2 (Trần Thị Minh Thư):** 3 Dashboard Apache Superset BI (`phongtro-market`, `phongtro-affordability`, `phongtro-quality`) và 4 View Data Mart Supabase (`mart_listings`, `mart_market_summary`, `mart_affordability`, `mart_data_quality`).
+- **TV3 (Hoàng Phương Thảo):** Mô hình Machine Learning định lượng thị trường (Gradient Boosted Trees, K-Means) và Trợ lý AI Grounded RAG + Google Gemini API.
+- **TV4 (Trịnh Khắc Hưng):** Xây dựng Cổng Báo cáo Phân tích Streamlit 4 Tab, quản lý kết nối Superset, SupabaseProvider kèm offline fallback an toàn, và giao diện hỏi đáp AI có đối chiếu dữ liệu thật.
 
 ```text
 src/frontend/
-├── app.py                   # Điểm chạy chính của ứng dụng Streamlit
-├── config.py                # Cấu hình chế độ mẫu/thực, danh mục trường, loại phòng, tiện ích
-├── state.py                 # Quản lý session_state (tiêu chí, kết quả cũ, so sánh 2–4 phòng)
-├── requirements.txt         # Thư viện phụ thuộc (streamlit, pandas, pytest)
+├── app.py                      # Điểm chạy chính của Cổng Báo Cáo BI & AI (4 Tab chuẩn)
+├── config.py                   # Cấu hình 36 cột schema, danh mục động, Superset & Supabase & Gemini
+├── state.py                    # Quản lý session_state
+├── requirements.txt            # Thư viện phụ thuộc
 ├── fixtures/
-│   ├── sample_listings.csv  # Bộ tin mẫu chuẩn schema 36 cột (đủ tọa độ, thiếu phí, thiếu tọa độ, giá/người)
-│   └── sample_results.json  # Kết quả giả lập từ TV3 gắn theo từng hồ sơ mẫu
+│   ├── sample_listings.csv     # 7 tin mẫu chuẩn 36 cột TV1
+│   └── sample_results.json     # Kết quả mẫu
 ├── providers/
-│   ├── base.py              # Hợp đồng DataProvider, kiểm tra schema & nối theo listing_id
-│   ├── mock_provider.py     # Chế độ mẫu (có nhãn giả lập, không tự viết thuật toán thay TV3)
-│   └── real_provider.py     # Lớp kết nối dữ liệu TV1 và mô-đun TV3 thật
+│   ├── base.py                 # Interface nhà cung cấp dữ liệu, nạp CSV 36 cột, validate schema
+│   ├── supabase_provider.py    # Dual-source adapter kết nối 4 view Supabase Data Mart + offline fallback listings.csv
+│   ├── ai_service.py           # Presentation service cho ML valuation, K-Means clustering và Grounded RAG + Gemini
+│   ├── mock_provider.py        # Adapter kiểm thử chế độ mẫu
+│   ├── real_provider.py        # Adapter dữ liệu thực TV1 & TV3
+│   └── tv3_adapter.py          # Adapter kết nối thuật toán gợi ý TV3
 ├── ui/
-│   ├── components.py        # Hàm định dạng an toàn: giá/phí/cọc, tiện ích 3 trạng thái, URL HTTP/HTTPS, tọa độ
-│   ├── search_form.py       # Biểu mẫu nhập nhu cầu (bắt buộc/mong muốn, ưu tiên, cảnh báo đổi điều kiện)
-│   ├── results_view.py      # Danh sách kết quả & trang chi tiết phòng
-│   ├── compare_view.py      # So sánh 2–4 phòng & cảnh báo khác cơ sở giá
-│   ├── map_view.py          # Bản đồ vị trí có căn cứ (không vẽ điểm giả tại 0,0)
-│   └── bi_view.py           # Tích hợp 3 Dashboard Apache Superset BI (TV2) & nhúng Iframe
+│   ├── bi_view.py              # Tab 1: Nhúng 3 Dashboard Superset (8089) & preview KPI Data Mart TV2
+│   ├── ai_market_view.py       # Tab 2: Chỉ số ML (MAE, RMSE, R²), Feature Importance, K-Means, Ước lượng giá AI
+│   ├── rag_chat_view.py        # Tab 3: Trợ lý AI Grounded RAG + Gemini, nút Executive Summary, khối dẫn chứng thật
+│   ├── data_explorer_view.py   # Tab 4: Tra cứu 672 tin sạch TV1 (100% Read-only), bộ lọc đa chiều, chi tiết tin
+│   └── components.py           # Hàm định dạng: phí lồng TV1, 3 trạng thái tiện ích, 4 geo_confidence, 9 cờ chất lượng
+├── scripts/
+│   └── run_checks.py           # Bộ kiểm tra tự động (cú pháp, schema, 27 bài unit test)
 └── tests/
-    ├── test_providers.py    # Kiểm thử provider mẫu/thực & nối dữ liệu theo listing_id
-    ├── test_state.py        # Kiểm thử session_state & giới hạn 2–4 phòng
-    └── test_ui_helpers.py   # Kiểm thử định dạng an toàn (phí thiếu, 3 trạng thái, URL, tọa độ, Superset config)
+    ├── test_ui_helpers.py      # Kiểm thử định dạng phí lồng, 4 geo confidence, 9 quality flags, count_missing_fields
+    ├── test_providers.py       # Kiểm thử Supabase fallback, schema join
+    ├── test_state.py           # Kiểm thử session state
+    └── test_end_to_end_flows.py# Kiểm thử luồng tích hợp toàn diện
 ```
 
 ---
 
-## 2. Hướng Dẫn Cài Đặt & Khởi Chạy Độc Lập
+## 2. Danh Sách 5 Lỗi Kỹ Thuật Đã Được Khắc Phục Triệt Để
 
-Yêu cầu **Python >= 3.10**. Tại thư mục `nhom11-65httt/src/frontend`:
-
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
-
-### Chuyển đổi Chế độ Mẫu / Chế độ Thực
-- **Chế độ mẫu (mặc định):** Dùng `fixtures/sample_listings.csv` và `fixtures/sample_results.json`. Không cần CSDL PostgreSQL hay mô-đun TV3 để khởi động.
-- **Chế độ thực** đọc `nhom11-65httt/data/listings.csv` và xếp hạng bằng TV3 theo tiền thuê niêm yết. Chọn **Lọc theo sức chứa đã xác nhận** để chỉ nhận tin ghi đủ số người ở. Bản dữ liệu `v20261125_2139` còn thiếu sức chứa và khoảng cách đến trường cho cả 672 tin.
-- Lưu ý: Nền bản đồ `st.map` cần kết nối Internet; nếu mất mạng, danh sách kết quả, chi tiết và so sánh vẫn hoạt động bình thường.
+| STT | Vấn đề ban đầu | Giải pháp kỹ thuật đã triển khai (TV4) |
+|---|---|---|
+| **1** | Lệch cấu trúc `fees_json` — luôn hiện `"Chưa có dữ liệu"` với 332/672 tin có phí | Viết lại `format_fees_breakdown` parse chuẩn nested JSON của TV1 (`electricity`, `water`, `service`, `parking`, `internet` chứa `amount`, `unit`, `status in ("known", "free", "included")`). |
+| **2** | Lệch bộ mã `geo_confidence` & `quality_flags_json` | Map đủ 4 mã `geo_confidence` chuẩn TV1 (`confirmed`, `approximate`, `area_only`, `unknown`) và toàn bộ 9 mã IN HOA trong `data/reference/quality_flag_catalog.csv`. |
+| **3** | Hàm `count_missing_fields` đếm sai | Cập nhật logic: đếm thiếu phí khi **không** có phí nào `known/free/included`; thiếu tiện ích khi toàn bộ 8 key là `None`; coi `area_only/unknown` là thiếu tọa độ điểm. |
+| **4** | Chưa kết nối Supabase Data Mart của TV2 | Xây dựng mới `SupabaseProvider` kết nối PostgREST API đọc 4 bảng/view mart (`mart_listings`, `mart_market_summary`, `mart_affordability`, `mart_data_quality`) kèm cơ chế offline fallback tự động về `data/listings.csv`. |
+| **5** | Lệch Schema kiểm tra & dữ liệu mẫu 23 cột | Thêm `record_status`, `is_representative`, `duplicate_status` vào `REQUIRED_LISTING_COLUMNS` (chuẩn đủ 36 cột TV1), cập nhật `sample_listings.csv` và đọc động danh mục từ `room_types.csv`, `amenity_catalog.csv`. |
 
 ---
 
-## 3. Tích Hợp Apache Superset BI (TV2)
+## 3. Hướng Dẫn Khởi Chạy Ứng Dụng
 
-Giao diện cung cấp tab **"📊 Dashboard BI (Superset)"** kết nối tới cụm Docker Superset của TV2 tại `http://localhost:8089`:
-- **Dashboard 1 (phongtro-market):** Phân tích thị trường giá thuê (P25/P50/P75, giá/m² theo quận).
-- **Dashboard 2 (phongtro-affordability):** Phân tích khả năng chi trả sinh viên (ngưỡng 2M-3M-4M-5M).
-- **Dashboard 3 (phongtro-quality):** Phân tích chất lượng dữ liệu (tỷ lệ thiếu giá, thiếu phí, cờ nghi trùng).
-- **Chế độ nhúng:** Hỗ trợ nhúng trực tiếp qua Iframe (`?standalone=true`) hoặc mở tab mới độc lập.
-- **Dự phòng ngoại tuyến:** Nếu Superset chưa khởi động, giao diện tự động hiển thị biểu đồ thống kê nội bộ từ dữ liệu phòng trọ hiện tại.
-
----
-
-## 4. Chạy Bộ Kiểm Thử Đơn Vị
-
-Không cần cài đặt Streamlit hay CSDL để chạy kiểm thử logic giao diện, state, provider và cấu hình Superset:
+Yêu cầu **Python >= 3.10**.
 
 ```bash
-cd nhom11-65httt/src/frontend
-python scripts/run_checks.py
+# 1. Cài đặt các thư viện phụ thuộc (nếu chưa có)
+pip install -r nhom11-65httt/src/frontend/requirements.txt
+
+# 2. Chạy toàn bộ kiểm tra tự động và test suite
+python nhom11-65httt/src/frontend/scripts/run_checks.py
+
+# 3. Khởi chạy giao diện Streamlit
+streamlit run nhom11-65httt/src/frontend/app.py
 ```

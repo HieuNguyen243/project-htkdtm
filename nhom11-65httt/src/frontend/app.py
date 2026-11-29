@@ -1,125 +1,171 @@
-"""Main entry point for the TV4 Streamlit rental analysis & decision-support application."""
+"""Main entry point for TV4 Streamlit BI & AI Rental Market Analysis Portal (100% Read-only)."""
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import streamlit as st
 
-from config import PROVIDER_MODE_MOCK, PROVIDER_MODE_REAL, SUPPORTED_UI_VERSION
-from providers import DataProvider, MockDataProvider, ProviderError, RealDataProvider
-from state import DEFAULT_PREFERENCES, init_session_state, record_search_result
+from config import (
+    DATA_SOURCES,
+    DEFAULT_GEMINI_API_KEY,
+    DEFAULT_REAL_LISTINGS_PATH,
+    DEFAULT_SUPERSET_URL,
+    DISTRICTS,
+    PRICE_BASIS_LABELS,
+    ROOM_TYPES,
+    SUPPORTED_UI_VERSION,
+)
+from providers.ai_service import MarketAiService
+from providers.supabase_provider import SupabaseProvider
+from ui.ai_market_view import render_ai_market_view
 from ui.bi_view import render_bi_view
-from ui.compare_view import render_compare_view
-from ui.map_view import render_map_view
-from ui.results_view import render_detail_view, render_results_view
-from ui.search_form import render_search_form
+from ui.data_explorer_view import render_data_explorer_view
+from ui.rag_chat_view import render_rag_chat_view
 
 
 st.set_page_config(
-    page_title="Hệ thống phân tích thị trường phòng trọ sinh viên",
-    page_icon="🏠",
+    page_title="Cổng Báo Cáo Phân Tích Thị Trường Phòng Trọ BI & AI",
+    page_icon="📊",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
 
-def _build_provider(mode: str) -> DataProvider:
-    if mode == PROVIDER_MODE_REAL:
-        return RealDataProvider()
-    return MockDataProvider()
+@st.cache_resource
+def get_supabase_provider() -> SupabaseProvider:
+    """Instantiate and cache the Supabase Data Mart provider with transparent local fallback."""
+    return SupabaseProvider()
 
 
 def main() -> None:
-    init_session_state(st.session_state)
+    supabase_provider = get_supabase_provider()
+    all_listings = supabase_provider.get_listings_list()
 
-    st.title("🏠 Hệ thống phân tích thị trường phòng trọ hỗ trợ sinh viên")
-    st.caption(
-        f"Phân hệ Giao diện & Trải nghiệm (TV4 • Phiên bản `{SUPPORTED_UI_VERSION}`) — "
-        "Hỗ trợ ra quyết định, không thay thế khảo sát thực địa hoặc giao dịch đặt cọc."
+    # --- SIDEBAR: Configuration & Global Slicing ---
+    with st.sidebar:
+        st.title("⚙️ Cấu hình & Bộ lọc")
+        st.caption(f"Hệ thống Báo cáo BI & AI • Phiên bản `{SUPPORTED_UI_VERSION}`")
+
+        # 1. Global Slicing Filter
+        st.markdown("### 🎛️ Lát cắt phân tích chung")
+        sel_district = st.selectbox(
+            "Khu vực Quận:",
+            options=["Tất cả"] + list(DISTRICTS),
+            index=0,
+            key="global_filter_district",
+        )
+        sel_room_type = st.selectbox(
+            "Loại phòng:",
+            options=["Tất cả"] + list(ROOM_TYPES.keys()),
+            format_func=lambda k: "Tất cả" if k == "Tất cả" else ROOM_TYPES.get(k, k),
+            index=0,
+            key="global_filter_room_type",
+        )
+        sel_basis = st.selectbox(
+            "Cơ sở giá:",
+            options=["Tất cả", "room", "person"],
+            format_func=lambda b: "Tất cả" if b == "Tất cả" else PRICE_BASIS_LABELS.get(b, b),
+            index=0,
+            key="global_filter_basis",
+        )
+        sel_source = st.selectbox(
+            "Nguồn thu thập:",
+            options=["Tất cả"] + list(DATA_SOURCES),
+            index=0,
+            key="global_filter_source",
+        )
+
+        st.divider()
+
+        # 2. Data Source Status
+        st.markdown("### 📦 Nguồn dữ liệu hiện hành")
+        status_info = supabase_provider.get_status_summary()
+        if status_info["is_supabase"]:
+            st.success(f"🟢 **{status_info['source']}**\n\nTổng số tin: `{status_info['total_listings']}`")
+        else:
+            st.info(f"📁 **{status_info['source']}**\n\nTổng số tin: `{status_info['total_listings']}`")
+
+        st.divider()
+
+        # 3. Apache Superset URL Config
+        st.markdown("### 📊 Kết nối Apache Superset (TV2)")
+        superset_url = st.text_input(
+            "Superset URL:",
+            value=DEFAULT_SUPERSET_URL,
+            help="Cổng mặc định là 8089 được triển khai bởi TV2 qua setup_bi.sh.",
+            key="global_superset_url",
+        ).strip().rstrip("/")
+
+        st.divider()
+
+        # 4. Gemini API Key Config
+        st.markdown("### 🔑 Trợ lý AI Gemini (TV3)")
+        gemini_api_key = st.text_input(
+            "Gemini API Key:",
+            value=DEFAULT_GEMINI_API_KEY,
+            type="password",
+            help="Khóa API phục vụ diễn giải câu trả lời của Tab Chatbot RAG. Nếu để trống, hệ thống tự động chạy chế độ Deterministic RAG Fallback không cần mạng.",
+            key="global_gemini_key",
+        ).strip()
+
+    # Apply global sidebar filters to active listings
+    filtered_listings = all_listings
+    if sel_district != "Tất cả":
+        filtered_listings = [l for l in filtered_listings if l.get("district") == sel_district]
+    if sel_room_type != "Tất cả":
+        filtered_listings = [l for l in filtered_listings if l.get("room_type") == sel_room_type]
+    if sel_basis != "Tất cả":
+        filtered_listings = [l for l in filtered_listings if l.get("price_basis") == sel_basis]
+    if sel_source != "Tất cả":
+        filtered_listings = [l for l in filtered_listings if l.get("source_name") == sel_source]
+
+    # Initialize AI Presentation Service
+    ai_service = MarketAiService(filtered_listings)
+
+    # --- MAIN VIEW HEADER ---
+    st.title("📈 Cổng Trình Bày Báo Cáo Phân Tích Thị Trường Phòng Trọ Sinh Viên (Hà Nội)")
+    st.markdown(
+        "**Hệ thống Kinh Doanh Thông Minh (BI & AI) — Nhóm 11 (Lớp 65HTTT - ĐH Thủy Lợi)**  \n"
+        "Đề tài: *Khảo sát, phân tích thị trường và dự báo giá thuê phòng trọ sinh viên tại 3 quận Đống Đa, Thanh Xuân, Cầu Giấy.*"
     )
 
-    with st.sidebar:
-        st.header("Cấu hình dữ liệu & Chế độ")
-        mode = st.radio(
-            "Nguồn dữ liệu & Gợi ý:",
-            options=[PROVIDER_MODE_MOCK, PROVIDER_MODE_REAL],
-            format_func=lambda m: (
-                "Chế độ mẫu (dữ liệu/kết quả giả lập)"
-                if m == PROVIDER_MODE_MOCK
-                else "Chế độ thực (TV1 listings + TV3 mô-đun)"
-            ),
-            key="provider_mode_radio",
-        )
-        if mode != st.session_state["provider_mode"]:
-            st.session_state.update(
-                provider_mode=mode, last_response=None, submitted_preferences=None,
-                selected_listing_id=None, compare_ids=[], dataset_version=None, results_stale=False,
-            )
+    # Global Slice Status Banner
+    st.info(
+        f"📌 **Lát cắt phân tích hiện hành:** Quận: `{sel_district}` | Loại phòng: `{ROOM_TYPES.get(sel_room_type, sel_room_type)}` | "
+        f"Cơ sở giá: `{PRICE_BASIS_LABELS.get(sel_basis, sel_basis)}` | Nguồn: `{sel_source}` | "
+        f"Dữ liệu áp dụng: **`{len(filtered_listings)}`** / **`{len(all_listings)}`** tin"
+    )
 
-    try:
-        provider = _build_provider(mode)
-        info = provider.get_dataset_info()
-    except ProviderError as exc:
-        st.error(f"Không thể khởi tạo nguồn dữ liệu ({mode}): {exc}")
-        st.info("Hãy kiểm tra lại tệp dữ liệu mẫu trong `fixtures/` hoặc đường dẫn `data/listings.csv`.")
-        return
-
-    if info.get("is_mock"):
-        st.info(
-            f"📌 **{info['mode_label']}** | Phạm vi: {info['scope']} | "
-            f"Số tin mẫu: {info['listing_count']} | Phiên bản: `{info['dataset_version']}`"
-        )
-    else:
-        st.success(
-            f"📌 **{info['mode_label']}** | Khu vực: {info['scope']} | "
-            f"Số tin: {info['listing_count']} | Phiên bản: `{info['dataset_version']}`"
-        )
-
-    preferences, profile_id, submit_clicked, reset_clicked = render_search_form(provider)
-
-    if reset_clicked:
-        st.session_state["draft_preferences"] = dict(DEFAULT_PREFERENCES)
-        st.session_state["submitted_preferences"] = None
-        st.session_state["last_response"] = None
-        st.session_state["results_stale"] = False
-        st.session_state["active_view"] = "results"
-        st.rerun()
-
-    if submit_clicked:
-        response = provider.recommend(preferences=preferences, profile_id=profile_id)
-        removed_ids = record_search_result(st.session_state, preferences, response)
-        if removed_ids:
-            st.toast(
-                "Đã loại bỏ khỏi danh sách so sánh các tin không còn ở phiên bản dữ liệu mới: "
-                + ", ".join(removed_ids)
-            )
-        st.session_state["active_view"] = "results"
-
-    last_response = st.session_state.get("last_response")
-    compare_count = len(st.session_state.get("compare_ids", []))
-
-    tab_results, tab_detail, tab_compare, tab_map, tab_bi = st.tabs(
+    # --- 4 PRIMARY TABS (READ-ONLY, ZERO CRUD) ---
+    tab_bi, tab_ai, tab_rag, tab_data = st.tabs(
         [
-            "📋 Kết quả gợi ý",
-            "📄 Chi tiết phòng",
-            f"⚖️ So sánh ({compare_count}/4)",
-            "🗺️ Bản đồ vị trí",
-            "📊 Dashboard BI (Superset)",
+            "📊 Dashboard BI (Superset & Data Mart - TV2)",
+            "🤖 Phân tích Thị trường bằng AI (ML - TV3)",
+            "💬 Trợ lý AI Hỏi đáp Báo cáo (RAG + Gemini - TV3)",
+            "🔍 Tra cứu Dữ liệu Sạch & Chất lượng Tin (Read-only - TV1)",
         ]
     )
 
-    with tab_results:
-        render_results_view(last_response)
-
-    with tab_detail:
-        render_detail_view(provider, last_response)
-
-    with tab_compare:
-        render_compare_view(provider, last_response)
-
-    with tab_map:
-        render_map_view(last_response)
-
+    # Tab 1: BI Dashboards & Data Mart (TV2)
     with tab_bi:
-        render_bi_view(provider)
+        render_bi_view(supabase_provider=supabase_provider, default_url=superset_url)
+
+    # Tab 2: Machine Learning Market Analytics (TV3)
+    with tab_ai:
+        render_ai_market_view(ai_service=ai_service)
+
+    # Tab 3: Grounded RAG Chatbot (TV3)
+    with tab_rag:
+        render_rag_chat_view(
+            ai_service=ai_service,
+            active_listings=filtered_listings,
+            gemini_api_key=gemini_api_key,
+        )
+
+    # Tab 4: Clean Data Explorer & Quality Flags Inspection (TV1)
+    with tab_data:
+        render_data_explorer_view(all_listings=all_listings)
 
 
 if __name__ == "__main__":
