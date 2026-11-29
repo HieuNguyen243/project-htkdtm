@@ -12,6 +12,7 @@ if str(FRONTEND_DIR) not in sys.path:
 
 from providers import MockDataProvider, RealDataProvider  # noqa: E402
 from state import (  # noqa: E402
+    DEFAULT_PREFERENCES,
     add_to_compare,
     init_session_state,
     mark_stale_if_modified,
@@ -99,6 +100,29 @@ class EndToEndFlowTests(unittest.TestCase):
         self.assertEqual(resp.status, "ok")
         self.assertFalse(resp.is_mock)
         self.assertEqual(resp.items[0]["listing"]["listing_id"], "MOCK-001")
+
+    def test_real_provider_maps_form_to_tv3_and_joins_ranked_results(self) -> None:
+        provider = RealDataProvider()
+        query = dict(DEFAULT_PREFERENCES, district="Tất cả", filter_capacity=False,
+                     must_have_amenities=["wifi"], top_k=3)
+        response = provider.recommend(query)
+        self.assertEqual(response.status, "ok", response.errors)
+        self.assertFalse(response.is_mock)
+        self.assertEqual(len(response.items), 3)
+        self.assertGreaterEqual(response.candidate_count, 3)
+        self.assertEqual([item["rank"] for item in response.items], [1, 2, 3])
+        for item in response.items:
+            listing = item["listing"]
+            self.assertIs(listing, provider.get_listing_by_id(listing["listing_id"]))
+            self.assertEqual(listing["price_basis"], "room")
+            self.assertLessEqual(listing["rent_vnd_month"], query["budget_vnd"])
+            self.assertIs(listing["amenities"]["wifi"], True)
+            self.assertIn("cost", item["score_components"])
+            self.assertTrue(item["reasons"])
+
+        no_match = provider.recommend(dict(query, budget_vnd=1))
+        self.assertEqual(no_match.status, "no_match")
+        self.assertEqual(no_match.items, [])
 
 
 if __name__ == "__main__":

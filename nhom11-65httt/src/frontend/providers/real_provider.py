@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from config import DEFAULT_REAL_LISTINGS_PATH, DEFAULT_REAL_MANIFEST_PATH
+from .tv3_adapter import recommend_for_frontend
 
 from .base import (
     DataProvider,
@@ -27,7 +28,7 @@ class RealDataProvider(DataProvider):
         self,
         listings_path: Path = DEFAULT_REAL_LISTINGS_PATH,
         manifest_path: Path = DEFAULT_REAL_MANIFEST_PATH,
-        recommender_fn: Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]] | None = None,
+        recommender_fn: Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]] | None = recommend_for_frontend,
     ) -> None:
         self.listings_path = Path(listings_path)
         self.manifest_path = Path(manifest_path)
@@ -142,5 +143,6 @@ class RealDataProvider(DataProvider):
             candidate_count=int(raw_result.get("candidate_count", len(joined_items))),
             items=joined_items,
             warnings=list(raw_result.get("warnings") or []),
+            errors=list(raw_result.get("errors") or []),
             applied_preferences=dict(preferences),
         )

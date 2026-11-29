@@ -1,10 +1,11 @@
-from .scoring import score_listing
+from .scoring import effective_weights, score_listing
 from .explainer import explain
 
 def rank_listings(listings, preferences, config):
     ranked = []
+    weights = effective_weights(preferences, config)
     for item in listings:
-        scoring = score_listing(item, preferences, config)
+        scoring = score_listing(item, preferences, config, weights=weights)
         ranked.append({
             "listing_id": item.get("listing_id"),
             "score": scoring["score"],

@@ -16,6 +16,7 @@ def render_search_form(provider: DataProvider) -> tuple[dict[str, Any], str | No
     st.subheader("1. Nhập nhu cầu tìm phòng")
 
     profiles = provider.get_profiles()
+    is_mock = provider.get_dataset_info()["is_mock"]
     profile_id: str | None = st.session_state.get("selected_profile_id")
     if profiles:
         profile_map = {p["profile_id"]: p["label"] for p in profiles}
@@ -48,7 +49,7 @@ def render_search_form(provider: DataProvider) -> tuple[dict[str, Any], str | No
         )
         cost_mode = st.radio(
             "Chế độ xét chi phí:",
-            options=list(COST_MODE_LABELS.keys()),
+            options=list(COST_MODE_LABELS) if is_mock else ["rent_only"],
             format_func=lambda k: COST_MODE_LABELS[k],
         )
 
@@ -59,13 +60,23 @@ def render_search_form(provider: DataProvider) -> tuple[dict[str, Any], str | No
             options=list(campus_options.keys()),
             format_func=lambda k: campus_options[k],
         )
-        district = st.selectbox("Quận / Khu vực ưu tiên:", options=["Tất cả", *DISTRICTS], index=1)
+        district = st.selectbox(
+            "Quận / Khu vực ưu tiên:" if is_mock else "Quận tìm phòng",
+            options=["Tất cả", *DISTRICTS], index=1,
+        )
         room_type = st.selectbox(
             "Loại phòng:",
             options=["all", *ROOM_TYPES.keys()],
             format_func=lambda k: "Tất cả loại phòng trong phạm vi" if k == "all" else ROOM_TYPES[k],
         )
-        occupants = st.number_input("Số người ở thực tế:", min_value=1, max_value=10, value=int(draft.get("occupants", 1)), step=1)
+        filter_capacity = is_mock or st.checkbox(
+            "Lọc theo sức chứa đã xác nhận",
+            help="Khi bật, chỉ giữ tin có ghi rõ sức chứa đủ cho số người ở.",
+        )
+        occupants = st.number_input(
+            "Số người ở thực tế:", min_value=1, max_value=10,
+            value=int(draft.get("occupants", 1)), step=1, disabled=not filter_capacity,
+        )
 
     with st.expander("Tiện ích & Mức độ ưu tiên (tùy chọn)", expanded=False):
         st.caption("Lưu ý: Chọn quá nhiều điều kiện 'bắt buộc có' có thể làm giảm số lượng phòng phù hợp.")
@@ -104,6 +115,8 @@ def render_search_form(provider: DataProvider) -> tuple[dict[str, Any], str | No
         "top_k": int(top_k),
     }
 
+    if not is_mock:
+        current_preferences["filter_capacity"] = filter_capacity
     st.session_state["draft_preferences"] = current_preferences
     mark_stale_if_modified(st.session_state, current_preferences)
 

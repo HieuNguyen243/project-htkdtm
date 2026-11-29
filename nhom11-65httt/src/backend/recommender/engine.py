@@ -3,12 +3,20 @@ from pathlib import Path
 from .filters import filter_listings
 from .ranker import rank_listings
 
-DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1]/ "config" / "default_config.json"
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "default_config.json"
+
+
+def load_default_config():
+    return json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+
+
 def recommend(listings, preferences, config=None):
     """Main public API: recommend(listings, preferences, config=None) -> dict."""
     if config is None:
-        with open(DEFAULT_CONFIG_PATH, "r", encoding="utf-8") as f:
-            config = json.load(f)
+        config = load_default_config()
+
+    if preferences.get("cost_mode", "rent_only") != "rent_only":
+        raise ValueError("TV3 hiện chỉ hỗ trợ ngân sách theo tiền thuê niêm yết.")
 
     top_k = preferences.get("top_k", 5)
     if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0:

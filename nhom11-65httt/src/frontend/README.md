@@ -47,7 +47,7 @@ streamlit run app.py
 
 ### Chuyển đổi Chế độ Mẫu / Chế độ Thực
 - **Chế độ mẫu (mặc định):** Dùng `fixtures/sample_listings.csv` và `fixtures/sample_results.json`. Không cần CSDL PostgreSQL hay mô-đun TV3 để khởi động.
-- **Chế độ thực:** Chọn **Chế độ thực** ở thanh bên (Sidebar) để đọc `nhom11-65httt/data/listings.csv` từ TV1 và kết nối hàm gợi ý TV3 khi sẵn sàng. Nếu mô-đun TV3 chưa sẵn sàng, ứng dụng hiển thị trạng thái lỗi rõ ràng mà không âm thầm dùng điểm giả lập.
+- **Chế độ thực** đọc `nhom11-65httt/data/listings.csv` và xếp hạng bằng TV3 theo tiền thuê niêm yết. Chọn **Lọc theo sức chứa đã xác nhận** để chỉ nhận tin ghi đủ số người ở. Bản dữ liệu `v20261125_2139` còn thiếu sức chứa và khoảng cách đến trường cho cả 672 tin.
 - Lưu ý: Nền bản đồ `st.map` cần kết nối Internet; nếu mất mạng, danh sách kết quả, chi tiết và so sánh vẫn hoạt động bình thường.
 
 ---

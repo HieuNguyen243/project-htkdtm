@@ -7,7 +7,7 @@ from time import perf_counter
 ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "backend" / "src"))
+sys.path.insert(0, str(ROOT / "src" / "backend"))
 
 from recommender import recommend
 from recommender.filters import filter_listings

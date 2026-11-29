@@ -54,7 +54,7 @@ def ndcg_at_k(ranked_ids, relevance_labels, k=5):
     if idcg == 0:
         return None
 
-    return dcg(ranked_ids)
+    return dcg(ranked_ids) / idcg
 
 
 def coverage_rate(profile_results):

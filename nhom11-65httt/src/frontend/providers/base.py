@@ -122,6 +122,8 @@ def load_listings_csv(csv_path: Path) -> dict[str, dict[str, Any]]:
                 "longitude": _parse_optional_float(row.get("longitude", "")),
                 "geo_confidence": (row.get("geo_confidence") or "unknown").strip(),
                 "max_occupants": _parse_optional_int(row.get("max_occupants", "")),
+                "record_status": row.get("record_status"),
+                "is_representative": row.get("is_representative"),
                 "quality_flags": _parse_json_field(row.get("quality_flags_json", ""), []),
             }
     return listings_by_id

@@ -48,7 +48,11 @@ def main() -> None:
             ),
             key="provider_mode_radio",
         )
-        st.session_state["provider_mode"] = mode
+        if mode != st.session_state["provider_mode"]:
+            st.session_state.update(
+                provider_mode=mode, last_response=None, submitted_preferences=None,
+                selected_listing_id=None, compare_ids=[], dataset_version=None, results_stale=False,
+            )
 
     try:
         provider = _build_provider(mode)

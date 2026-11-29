@@ -1,11 +1,36 @@
+import json
 from math import isfinite
 
 def _valid_number(value):
+    if isinstance(value, bool):
+        return False
     try:
         x = float(value)
         return isfinite(x)
     except (TypeError, ValueError):
         return False
+
+
+def _normalize_tv1(item):
+    """Accept TV1 CSV rows and the parsed listing records used by Streamlit."""
+    if "rent_vnd_month" not in item:
+        return item
+
+    amenities = item.get("amenities", item.get("amenities_json")) or {}
+    if isinstance(amenities, str):
+        amenities = json.loads(amenities)
+    return {
+        **item,
+        "price_vnd": item["rent_vnd_month"],
+        "capacity": item.get("max_occupants"),
+        "observed_at": item.get("collected_at"),
+        "address": item.get("address_clean"),
+        "amenities": amenities,
+        "quality_status": item.get("record_status"),
+        # A confirmed duplicate group still has one publishable representative.
+        "is_duplicate": str(item.get("is_representative")).lower() == "false",
+    }
+
 
 def filter_listings(listings, preferences):
     """Return (eligible, rejected). Unknown evidence never satisfies a hard constraint."""
@@ -30,11 +55,12 @@ def filter_listings(listings, preferences):
     eligible, rejected = [], []
 
     for item in listings:
+        item = _normalize_tv1(item)
         reasons = []
         price = item.get("price_vnd")
         item_basis = item.get("price_basis", "room")
 
-        if not _valid_number(price):
+        if not _valid_number(price) or float(price) <= 0:
             reasons.append("Không có giá thuê hợp lệ")
         elif item_basis != basis:
             reasons.append(f"Giá không cùng đơn vị ngân sách ({item_basis} != {basis})")
@@ -43,6 +69,9 @@ def filter_listings(listings, preferences):
 
         if room_type and item.get("room_type") != room_type:
             reasons.append("Không đúng loại phòng")
+
+        if preferences.get("district") and item.get("district") != preferences["district"]:
+            reasons.append("Ngoài quận đã chọn")
 
         if min_occupants is not None:
             capacity = item.get("capacity")
@@ -65,7 +94,7 @@ def filter_listings(listings, preferences):
 
         if item.get("is_duplicate") is True:
             reasons.append("Tin đăng đã được đánh dấu trùng lặp")
-        if item.get("quality_status") == "rejected":
+        if item.get("quality_status") in ("rejected", "needs_review"):
             reasons.append("Tin đăng không đạt điều kiện chất lượng dữ liệu")
 
         if reasons:

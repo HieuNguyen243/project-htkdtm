@@ -30,7 +30,7 @@ def _age_days(item, as_of):
     except (TypeError, ValueError):
         return None
 
-def score_listing(item, preferences, config):
+def effective_weights(preferences, config):
     weights = dict(config.get("weights", DEFAULT_WEIGHTS))
     for key, value in weights.items():
         n = _number(value)
@@ -38,17 +38,19 @@ def score_listing(item, preferences, config):
             raise ValueError(f"Trọng số {key} phải là số không âm.")
         weights[key] = n
 
-    # Disable unsupported criteria globally, then normalize once for every listing.
-    active = dict(weights)
-    if not preferences.get("location") or _number(item.get("distance_km")) is None:
-        active["location"] = 0.0
+    if not preferences.get("location"):
+        weights["location"] = 0.0
     if not preferences.get("desired_amenities"):
-        active["amenities"] = 0.0
+        weights["amenities"] = 0.0
 
-    total_weight = sum(active.values())
+    total_weight = sum(weights.values())
     if total_weight <= 0:
         raise ValueError("Tổng trọng số tiêu chí đang hoạt động phải lớn hơn 0.")
-    active = {k: v / total_weight for k, v in active.items()}
+    return {k: v / total_weight for k, v in weights.items()}
+
+
+def score_listing(item, preferences, config, *, weights=None):
+    active = effective_weights(preferences, config) if weights is None else weights
 
     budget = float(preferences["budget_vnd"])
     price = _number(item.get("price_vnd"))
@@ -86,13 +88,19 @@ def score_listing(item, preferences, config):
         "completeness": completeness_score,
     }
     total = 100 * sum(active[k] * components[k] for k in active)
+    missing = {
+        "cost": (price is None, "Thiếu giá thuê."),
+        "location": (distance is None, "Chưa có khoảng cách đến địa điểm đã chọn."),
+        "amenities": (any(amenity_map.get(name) is None for name in desired), "Một số tiện ích mong muốn chưa được xác nhận."),
+        "freshness": (age is None, "Chưa xác định được độ mới của tin."),
+        "completeness": (known < len(completeness_fields), "Tin còn thiếu thông tin."),
+    }
     return {
         "score": round(total, 2),
         "components": {k: round(v, 4) for k, v in components.items()},
         "effective_weights": {k: round(v, 6) for k, v in active.items()},
         "warnings": [
-            f"Thiếu dữ liệu {k}, tiêu chí được chấm 0 điểm"
-            for k, v in components.items()
-            if v == 0 and active.get(k, 0) > 0
+            message for key, (is_missing, message) in missing.items()
+            if is_missing and active.get(key, 0) > 0
         ],
     }
