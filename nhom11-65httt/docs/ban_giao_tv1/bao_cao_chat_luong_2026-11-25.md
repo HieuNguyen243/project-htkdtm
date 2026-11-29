@@ -1,8 +1,8 @@
 # Báo cáo chất lượng dữ liệu TV1 — 25/11/2026
 
-**Phạm vi đo:** Tập tin nguồn (`phongtro123_rooms.csv`, `mixstay_rooms.csv`, `muaban_rooms.csv`) và đầu ra ETL (`listings.csv`, `listings_all.csv`, `records_to_review.csv`, `manifest.json` phiên bản `v20261125_2139`, đồng thời đóng gói tại `data/releases/v20261125_2139/`), đối soát trực tiếp bằng `pipeline.py --validate`.
+**Phạm vi đo:** Tập tin nguồn (`phongtro123_rooms.csv`, `mixstay_rooms.csv`, `muaban_rooms.csv`) và đầu ra ETL (`listings.csv`, `listings_all.csv`, `records_to_review.csv`, `manifest.json` phiên bản `v20261129_1139`, đồng thời đóng gói tại `data/releases/v20261129_1139/`), đối soát trực tiếp bằng `pipeline.py --validate`.
 
-## 1. Dòng chảy dữ liệu thực tế (`run_20261125T143944Z`)
+## 1. Dòng chảy dữ liệu thực tế (`run_20261129T043922Z`)
 
 | Bước / Nguồn | Tổng bản ghi | Đống Đa | Thanh Xuân | Cầu Giấy | Ghi chú |
 |---|---:|---:|---:|---:|---|
@@ -29,6 +29,8 @@
 | Tiện ích (`amenities_json`) | Có ≥ 1 tiện ích `true`/`false`: **640 / 672** | Chuẩn 8 mã trong `amenity_catalog.csv`, bảo toàn phủ định |
 | Chi phí (`fees_json`) | Có ≥ 1 loại phí `known`/`free`/`included`: **332 / 672** | Chuẩn 5 mã trong `fee_catalog.csv`; không mặc định thiếu = 0 |
 | Tiền cọc (`deposit_vnd` / `deposit_months`) | Có thông tin cọc: **35 / 672** | Chỉ trích khi văn bản nêu rõ |
+| Mã công khai (`public_code`) & phòng trống (`available_rooms`) | `public_code`: **616 / 672**; `available_rooms`: **56 / 672** | `public_code` từ Phongtro123/Mua Bán; `available_rooms` từ MixStay |
+| Sức chứa (`max_occupants`) | Trích được rõ ràng: **24 / 672** | Chỉ trích khi nêu rõ `"tối đa/sức chứa/ở được X người"` |
 | Trạng thái trùng (`duplicate_status`) | `unique`: **594**, `suspected`: **66**, `confirmed` (đại diện): **12** | Tin `suspected` được giữ riêng và gắn cờ `POSSIBLE_DUPLICATE`; không gộp tin thiếu số nhà hoặc khác số phòng |
 | Che PII (`title`, `description_clean`, `address_clean`) | SĐT còn sót: **0 / 672**, Email còn sót: **0 / 672** | Đã che cả SĐT 9–11 chữ số (`PHONE_PATTERN`) |
 | Độ chính xác vị trí (`geo_confidence`) | `area_only`: **672 / 672** | Tọa độ để trống, không tạo tọa độ giả |
@@ -56,6 +58,6 @@ Mẫu gồm **18 tin thật** (6 Phongtro123, 6 Mua Bán, 6 MixStay; chia 6 `dev
 
 ## 4. Kiểm chứng kỹ thuật tổng thể
 
-- **Đối soát danh mục & checksum**: `python nhom11-65httt/src/backend/bot/pipeline.py --validate` đạt 100% (cả `data/` và `data/releases/v20261125_2139/`).
+- **Đối soát danh mục & checksum**: `python nhom11-65httt/src/backend/bot/pipeline.py --validate` đạt 100% (cả `data/` và `data/releases/v20261129_1139/`).
 - **Kiểm thử tự động**: **19/19** unit & integration test đạt (`unittest discover`).
 - **Giới hạn**: Một tin đăng trong `listings.csv` phản ánh giá chào thuê tại thời điểm thu thập, chưa xác minh phòng thực tế còn trống; dữ liệu chưa có quyền phát hành công khai ngoài nhóm khi chưa nhận phản hồi văn bản từ các nền tảng.

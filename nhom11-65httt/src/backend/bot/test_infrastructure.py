@@ -16,7 +16,7 @@ from base_scraper import BaseScraper, RobotsPolicy, RoomListing
 from config import VN_TZ, has_conflicting_district, is_non_room_listing, parse_monthly_rent, redact_pii
 from deduplicator import Deduplicator
 from evaluate import evaluate_duplicate_pairs, evaluate_extraction
-from extractor import enrich_row, extract_amenities, extract_deposit, extract_fees, infer_price_basis
+from extractor import enrich_row, extract_amenities, extract_deposit, extract_fees, extract_max_occupants, infer_price_basis
 from pipeline import run_pipeline, validate_release
 from playwright_scraper import PlaywrightScraper
 from scheduler import next_run_time, parse_schedule_times
@@ -139,6 +139,8 @@ class ConfigAndExtractorTests(unittest.TestCase):
         self.assertEqual(dep_months, "1")
         self.assertEqual(infer_price_basis("1.4 triệu/tháng", "Phòng trọ ở ghép 2 người", "", "shared_place"), "person")
         self.assertEqual(infer_price_basis("3.5 triệu/tháng", "Phòng trọ khép kín", "", "self_contained"), "room")
+        self.assertEqual(extract_max_occupants("Phòng ở tối đa 3 người"), "3")
+        self.assertEqual(extract_max_occupants("Tìm 1 bạn nữ ở ghép"), "")
 
         enriched = enrich_row(
             {
@@ -374,6 +376,8 @@ class TV1ChecklistAndPipelineTests(unittest.TestCase):
             self.assertEqual(summary.confirmed_duplicate_count, 1)
             self.assertEqual(summary.clean_count, 1)
             self.assertEqual(validate_release(data_dir=data_dir), [])
+            manifest = json.loads(summary.manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["batch_id"], manifest["dataset_version"])
 
     def test_synthetic_evaluation_metrics(self) -> None:
         fixture = Path(__file__).resolve().parent / "fixtures" / "synthetic_eval.json"

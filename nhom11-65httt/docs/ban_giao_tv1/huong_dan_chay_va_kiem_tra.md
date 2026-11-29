@@ -19,7 +19,7 @@ python nhom11-65httt/src/backend/bot/pipeline.py --skip-scrape --snapshot
 
 # Kiểm tra tính toàn vẹn schema, danh mục tham chiếu và SHA-256 checksum trong manifest.json
 python nhom11-65httt/src/backend/bot/pipeline.py --validate
-python nhom11-65httt/src/backend/bot/pipeline.py --validate --data-dir nhom11-65httt/data/releases/v20261125_2139
+python nhom11-65httt/src/backend/bot/pipeline.py --validate --data-dir nhom11-65httt/data/releases/v20261129_1139
 
 # Chạy đánh giá trích xuất & khử trùng trên tập đối chứng thực (holdout) và tập giả lập
 python nhom11-65httt/src/backend/bot/evaluate.py --fixture nhom11-65httt/src/backend/bot/fixtures/real_eval_sample.json --split holdout

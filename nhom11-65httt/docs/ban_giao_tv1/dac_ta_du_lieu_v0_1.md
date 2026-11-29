@@ -1,6 +1,8 @@
 # Đặc tả dữ liệu phòng thuê — 1.0 dự thảo 1
 
-**Schema version dự kiến:** `1.0.0-draft.1` (đã xuất bản thử nghiệm `dataset_version = v20261125_2139`, chờ TV2–4 xác nhận chốt `1.0.0`). Mỗi dòng là một **tin đăng nguồn** ở trạng thái quan sát mới nhất được giữ, không khẳng định một phòng duy nhất hay còn trống.
+**Schema version dự kiến:** `1.0.0-draft.1` (**36 cột chuẩn** khớp 1:1 với `STANDARD_FIELDS` trong `config.py`, chờ TV2–4 xác nhận chốt `1.0.0`). Mỗi dòng là một **tin đăng nguồn** ở trạng thái quan sát mới nhất được giữ, không khẳng định một phòng duy nhất hay còn trống.
+
+> **Chính sách dùng chung trên Git:** Toàn bộ dữ liệu đã làm sạch PII (`data/listings.csv`, `data/listings_all.csv`, `data/manifest.json`, `data/reference/*.csv`, `data/releases/`) **không đặt vào `.gitignore`** để TV2–4 `git pull` và dùng chung trực tiếp một nguồn thống nhất.
 
 ## Hợp đồng tệp
 
@@ -22,8 +24,9 @@
 | `listing_id` | string, B | Mã ổn định `source_name:source_record_key`; ví dụ giả lập `source_a:123`. Không dùng số dòng/hash nội dung. |
 | `source_name` | string, B | Mã nguồn ổn định theo sổ nguồn, ví dụ `mixstay`. |
 | `source_record_key` | string, B | Mã tin/URL chuẩn hóa từ nguồn; không đổi khi giá hoặc tiêu đề đổi. |
+| `public_code` | string, T | Mã tin công khai hiển thị trên giao diện nguồn (ví dụ `676969` trên Phongtro123, `71385414` trên Mua Bán); để trống nếu nguồn không công bố mã công khai. |
 | `source_url` | URL string, C | Chỉ xuất khi nguồn cho phép chia sẻ; nếu trống vẫn truy bằng khóa nguồn và `raw_ref`. |
-| `raw_ref` | string, B nội bộ | Tham chiếu đến bản gốc/tệp nhận được lưu theo quyền nguồn; không phải URL công khai mặc định. |
+| `raw_ref` | string, B nội bộ | Tham chiếu đến bản gốc/tệp nhận được trong `nhom11-65httt/data/`; không thay thế `source_url`. |
 | `run_id` | string, B | Mã lần thu nhận/xử lý tạo quan sát này; khác `dataset_version`. |
 | `content_hash` | string SHA-256, B | Dấu kiểm nội dung đã chuẩn hóa để phát hiện thay đổi; không làm khóa tin. |
 | `collected_at` | ISO 8601 UTC, B | Thời điểm **thực sự** quan sát nguồn; ví dụ `2026-11-25T08:52:52Z`. Chạy lại từ bản lưu không làm mới. |
@@ -43,9 +46,11 @@
 | `district` | enum string, B | Nhãn `Thanh Xuân`, `Đống Đa`, `Cầu Giấy` theo phạm vi khảo sát; cần đối chiếu địa chỉ tin. |
 | `ward` | string, T | Phường được nguồn ghi, không tự chuẩn hóa hành chính mới/cũ nếu thiếu bảng ánh xạ. |
 | `address_clean` | string, T | Địa chỉ giảm định danh, loại văn bản giao diện như “Xem bản đồ”; không tự tạo địa chỉ số nhà. |
-| `latitude`, `longitude` | decimal, T | Tọa độ phòng/tòa nhà có căn cứ; để trống nếu chỉ biết khu vực. Không dùng `(0,0)`. |
+| `latitude` | decimal, T | Vĩ độ phòng/tòa nhà có căn cứ; để trống nếu chỉ biết khu vực (`area_only`). Không dùng `(0,0)`. |
+| `longitude` | decimal, T | Kinh độ phòng/tòa nhà có căn cứ; để trống nếu chỉ biết khu vực (`area_only`). Không dùng `(0,0)`. |
 | `geo_confidence` | enum string, B | `confirmed/approximate/area_only/unknown`; mức chính xác, không phải điểm chất lượng chung. |
-| `max_occupants` | integer > 0, T | Sức chứa được nêu rõ; không phải số người đang ở. |
+| `max_occupants` | integer > 0, T | Sức chứa tối đa được nêu rõ (ví dụ `"tối đa 3 người"`); không phải số người chắc chắn đang ở; thiếu để trống. |
+| `available_rooms` | integer > 0, T | Số phòng trống đang mở cho thuê do nguồn cung cấp (ví dụ MixStay); thiếu để trống. |
 | `duplicate_group_id` | string, T | Mã nhóm khi có bằng chứng hoặc ứng viên nghi trùng; phải ổn định. |
 | `duplicate_status` | enum string, B | `unique/suspected/confirmed/unknown`. `unique` chỉ là chưa thấy trùng trong tập xét. |
 | `is_representative` | boolean `true/false`, B | `true` cho tin độc lập, nghi trùng chưa xác nhận hoặc bản đại diện nhóm `confirmed`. |
@@ -79,4 +84,4 @@
 
 ## Manifest của bản phát hành
 
-`manifest.json` có tối thiểu `schema_version`, `dataset_version`, `released_at`, `export_mode=full`, phạm vi quận/loại tin, `input_run_ids`, trạng thái quyền nguồn, từng tệp với `sha256` và `row_count`, số dòng từng bước, quy tắc chọn bản đại diện và nhãn `real` hoặc `synthetic`. Đã sinh `data/manifest.json` và bản snapshot `data/releases/v20261125_2139/` sau khi vượt qua `pipeline.py --validate`; trạng thái quyền chia sẻ hiện vẫn ở mức mẫu kỹ thuật nội bộ (`internal_technical_sample_pending_written_sharing_approval`).
+`manifest.json` có tối thiểu `batch_id` (khớp `dataset_version` để đồng bộ importer TV2), `schema_version`, `dataset_version`, `released_at`, `export_mode=full`, phạm vi quận/loại tin, `input_run_ids`, trạng thái quyền nguồn, từng tệp với `sha256` và `row_count`, số dòng từng bước, quy tắc chọn bản đại diện và nhãn `real` hoặc `synthetic`. Đã sinh `data/manifest.json` và bản snapshot trong `data/releases/` sau khi vượt qua `pipeline.py --validate`; toàn bộ dữ liệu công bố TV1 được track trực tiếp trên Git cho TV2–4 dùng chung.

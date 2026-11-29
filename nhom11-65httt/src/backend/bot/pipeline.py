@@ -118,6 +118,9 @@ def normalize_row(row: dict[str, str], raw_ref: str, run_id: str) -> dict[str, s
     normalized["posted_date"] = row.get("posted_date") or posted_date
     normalized["expires_on"] = (row.get("expires_on") or row.get("expires_at") or "")[:10]
 
+    if not normalized["public_code"] and normalized["source_name"] in ("phongtro123", "muaban"):
+        normalized["public_code"] = normalized["source_record_key"]
+
     if not normalized["price_basis"]:
         normalized["price_basis"] = "unknown"
     if not normalized["listing_status"]:
@@ -352,6 +355,7 @@ def run_pipeline(
         review_path.name: len(review_rows),
     }
     manifest = {
+        "batch_id": dataset_version,
         "schema_version": SCHEMA_VERSION,
         "dataset_version": dataset_version,
         "released_at": now_vn.isoformat(),

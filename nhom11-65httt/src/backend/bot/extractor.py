@@ -44,6 +44,11 @@ RENT_PER_PERSON_DESC = re.compile(
 )
 DEPOSIT_VND_PATTERN = re.compile(r"(?:tiền\s+)?cọc\s*:?\s*(\d+(?:[.,]\d+)?)\s*(triệu|tr|nghìn|ngàn|k|đ|vnđ)?", re.I)
 DEPOSIT_MONTHS_PATTERN = re.compile(r"(?:tiền\s+)?cọc\s*:?\s*(\d+|một|hai|ba)\s*tháng", re.I)
+MAX_OCCUPANTS_PATTERN = re.compile(
+    r"(?:ở\s+)?(?:tối\s*đa|sức\s*chứa)\s*:?\s*(?:\d+\s*[-–đến]+\s*)?(\d+)\s*người\b|"
+    r"(?:phù\s*hợp|ở\s*được)\s*(?:\d+\s*[-–đến]+\s*)?(\d+)\s*người(?:\s*ở)?\b",
+    re.I,
+)
 NUMBER_WORDS = {"một": 1, "hai": 2, "ba": 3}
 
 ELEC_FEE_RE = re.compile(r"điện\s*:?\s*(\d+(?:[.,]\d+)?)\s*(k|nghìn|ngàn|đ|vnđ)?\s*(?:/\s*(số|kwh|kw|tháng|người|phòng))?", re.I)
@@ -87,6 +92,19 @@ def extract_ward(address: str) -> str:
         return ""
     ward = clean_text(match.group(1))
     return re.sub(r"\b(?:quận|tp\.?|hà nội).*$", "", ward, flags=re.I).strip(" ,.-")
+
+
+def extract_max_occupants(text: str) -> str:
+    """Extract explicit maximum occupancy when clearly stated, else return empty string."""
+    match = MAX_OCCUPANTS_PATTERN.search(text)
+    if not match:
+        return ""
+    raw_num = match.group(1) or match.group(2)
+    try:
+        cap = int(raw_num)
+    except (TypeError, ValueError):
+        return ""
+    return str(cap) if 1 <= cap <= 8 else ""
 
 
 def clean_address(address: str) -> str:
@@ -244,6 +262,9 @@ def enrich_row(row: dict[str, str], explicit_amenities: str = "", price_raw: str
             row["deposit_vnd"] = dep_vnd
         if not row.get("deposit_months"):
             row["deposit_months"] = dep_months
+
+    if not row.get("max_occupants"):
+        row["max_occupants"] = extract_max_occupants(full_text)
 
     amenities = extract_amenities(explicit_amenities, full_text)
     fees = extract_fees(full_text)

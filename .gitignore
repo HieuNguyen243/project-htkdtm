@@ -59,6 +59,8 @@ lerna-debug.log*
 *.swp
 *.swo
 *~
+~$*
+.~lock.*
 .DS_Store
 Thumbs.db
 

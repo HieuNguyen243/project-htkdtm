@@ -1,9 +1,9 @@
 # Bộ tài liệu bàn giao TV1 — bản v1.0-draft.1
 
-**Ngày cập nhật:** 25/11/2026  
+**Ngày cập nhật:** 29/11/2026  
 **Phụ trách:** Nguyễn Ngọc Hiếu, Thành viên 1  
 **Căn cứ:** `../Nhiem_vu_Thanh_vien_1_Ban_cap_nhat.pdf` (bản 2.0, 14 trang).  
-**Trạng thái:** đã hoàn thiện pipeline đầu–cuối, sinh `listings.csv`, `listings_all.csv`, `records_to_review.csv`, `manifest.json` (`dataset_version=v20261125_2139`), bản đóng gói `data/releases/v20261125_2139/` và đối soát tự động với danh mục tham chiếu; **quyền chia sẻ nội dung ngoài phạm vi nội bộ vẫn chờ văn bản chấp thuận từ các nền tảng**.
+**Trạng thái:** đã hoàn thiện pipeline đầu–cuối, sinh `listings.csv` (36 cột chuẩn), `listings_all.csv`, `records_to_review.csv`, `manifest.json` (`dataset_version=v20261129_1139`, có `batch_id`), bản đóng gói `data/releases/v20261129_1139/` và đối soát tự động với danh mục tham chiếu; toàn bộ dữ liệu công bố được track trực tiếp trên Git (không đặt vào `.gitignore`) để TV2–4 dùng chung.
 
 ## Phạm vi đã chốt
 
@@ -19,7 +19,7 @@ Tin **cho thuê phòng trọ/chỗ ở ghép** tại Thanh Xuân, Đống Đa, C
 | [`huong_dan_gan_nhan_danh_gia_v0_1.md`](huong_dan_gan_nhan_danh_gia_v0_1.md) | Nhãn đối chứng, cách chia mẫu và tính P/R/F1 | Đã có `evaluate.py`, fixture giả lập và mẫu đối chứng thực `real_eval_sample.json` |
 | [`danh_muc_tham_chieu_v0_1.md`](danh_muc_tham_chieu_v0_1.md) | Ý nghĩa sáu danh mục, nguồn địa chỉ cơ sở trường và giới hạn tọa độ | Đã kiểm chứng tự động qua `pipeline.py --validate` |
 | [`huong_dan_chay_va_kiem_tra.md`](huong_dan_chay_va_kiem_tra.md) | Lệnh cài, chạy bot, ETL pipeline, validate, evaluate và unit test | Đã chạy thực tế trên Python 3.12 |
-| [`bao_cao_chat_luong_2026-11-25.md`](bao_cao_chat_luong_2026-11-25.md) | Số liệu thực đo sau ETL (`672` tin sạch từ `689` tin nguồn) | Đã cập nhật theo `manifest.json` `v20261125_2139` |
+| [`bao_cao_chat_luong_2026-11-25.md`](bao_cao_chat_luong_2026-11-25.md) | Số liệu thực đo sau ETL (`672` tin sạch từ `689` tin nguồn) | Đã cập nhật theo `manifest.json` `v20261129_1139` |
 | [`bien_ban_ban_giao_du_thao.md`](bien_ban_ban_giao_du_thao.md) | Tệp nhận, checksum SHA-256, việc TV2–4 cần thử và điều kiện nghiệm thu | Sẵn sàng gửi TV2–4 kiểm tra đầu vào |
 | [`../../data/reference/`](../../data/reference/) | Sáu danh mục CSV và workbook tham chiếu | Đã đối soát 100% mã với `listings.csv` |
 
@@ -35,5 +35,5 @@ Tin **cho thuê phòng trọ/chỗ ở ghép** tại Thanh Xuân, Đống Đa, C
 | TV1-06 tham chiếu | 6 CSV trong `data/reference/` khớp 1:1 với `listings.csv` | `campuses.csv` giữ `geo_confidence=unknown` |
 | TV1-07 đánh giá | `evaluate.py` + `fixtures/real_eval_sample.json` (holdout F1 0.9167–1.0, Dup Precision 1.0) & `synthetic_eval.json` | Có thể mở rộng cỡ mẫu đối chứng khi cần |
 | TV1-08 kiểm thử | 19 unit/integration tests trong `test_*.py` đều đạt | Đã kiểm tra nhập lặp, đổi giá, che SĐT 9–11 số, Playwright, manifest |
-| TV1-09 phát hành | `listings.csv`, `listings_all.csv`, `records_to_review.csv`, `manifest.json`, `data/releases/v20261125_2139/` | TV2–4 thử đọc cùng `dataset_version` |
+| TV1-09 phát hành | `listings.csv`, `listings_all.csv`, `records_to_review.csv`, `manifest.json` (có `batch_id`), `data/releases/v20261129_1139/` | Đã track trên Git (không vào `.gitignore`) để TV2–4 dùng chung |
 | TV1-10 gói chạy | `src/backend/bot/README.md` + `huong_dan_chay_va_kiem_tra.md` | Nhờ 1 thành viên khác chạy lại theo hướng dẫn |

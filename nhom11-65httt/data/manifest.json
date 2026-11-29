@@ -1,10 +1,11 @@
 {
+  "batch_id": "v20261129_1139",
   "schema_version": "1.0.0-draft.1",
-  "dataset_version": "v20261125_2139",
-  "released_at": "2026-11-25T21:39:44.058320+07:00",
+  "dataset_version": "v20261129_1139",
+  "released_at": "2026-11-29T11:39:22.131804+07:00",
   "export_mode": "full",
   "input_run_ids": [
-    "run_20261125T143944Z"
+    "run_20261129T043922Z"
   ],
   "data_origin": "real",
   "scope": {
@@ -42,11 +43,11 @@
   },
   "files": {
     "listings.csv": {
-      "sha256": "47a81607ebc6c2e4b649bf942b277a101b3a0228827703651fc5ba36bb0fafee",
+      "sha256": "93389225261217a324a1696223c4d3eb545303c7e0a1db6da266002af0bf1f0e",
       "row_count": 672
     },
     "listings_all.csv": {
-      "sha256": "629c10ebae388488d3a321c5d0b10f57d222d9302c5e5922e31fea8a9a4d451b",
+      "sha256": "2bc4c54d0518b5e1cceca8f0d00526afa372e7bba35feb02b5940caf68e4199d",
       "row_count": 689
     },
     "records_to_review.csv": {

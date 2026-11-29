@@ -1,6 +1,6 @@
 {
   "origin": "real",
-  "dataset_version": "v20261125_2139",
+  "dataset_version": "v20261129_1139",
   "note": "Real-source labeled benchmark (PII-redacted, split into development and holdout by listing_id/cluster) for TV1-07 honest extraction and deduplication measurement.",
   "split_rule": "6 development samples (2 per source) and 12 holdout samples (4 per source); duplicate pairs keep clusters strictly separated.",
   "extraction_samples": [
