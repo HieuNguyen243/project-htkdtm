@@ -109,6 +109,15 @@ class SupabaseProvider:
         self._is_connected_to_supabase = False
         self._connection_mode = "local_csv"
 
+    @classmethod
+    def from_records(cls, records: list[dict[str, Any]]) -> "SupabaseProvider":
+        """Aggregate an exact UI slice using the existing local KPI definitions."""
+        provider = cls(supabase_url="", supabase_anon_key="")
+        provider._cached_listings = {
+            row["listing_id"]: cls._normalize_listing_row(row) for row in records
+        }
+        return provider
+
     def is_supabase_configured(self) -> bool:
         """Check if Supabase REST credentials or PostgreSQL Reader credentials are configured."""
         return bool((self.supabase_url and self.supabase_anon_key) or self._allow_pg_reader)
@@ -377,7 +386,8 @@ class SupabaseProvider:
 
         listings = [l for l in self.get_listings_list() if l.get("price_basis") == "room"]
         total = len(listings) or 1
-        rents = [float(l["rent_vnd_month"]) for l in listings if l.get("rent_vnd_month")]
+        rents = [float(l["rent_vnd_month"]) for l in listings if l.get("rent_vnd_month") and float(l["rent_vnd_month"]) > 0]
+        valid_total = len(rents) or 1
 
         under_2m = sum(1 for r in rents if r <= 2_000_000)
         under_3m = sum(1 for r in rents if r <= 3_000_000)
@@ -389,13 +399,13 @@ class SupabaseProvider:
             "total_room_listings": len(listings),
             "valid_price_count": len(rents),
             "under_2m_count": under_2m,
-            "under_2m_pct": round(under_2m / total * 100, 2),
+            "under_2m_pct": round(under_2m / valid_total * 100, 2),
             "under_3m_count": under_3m,
-            "under_3m_pct": round(under_3m / total * 100, 2),
+            "under_3m_pct": round(under_3m / valid_total * 100, 2),
             "under_4m_count": under_4m,
-            "under_4m_pct": round(under_4m / total * 100, 2),
+            "under_4m_pct": round(under_4m / valid_total * 100, 2),
             "under_5m_count": under_5m,
-            "under_5m_pct": round(under_5m / total * 100, 2),
+            "under_5m_pct": round(under_5m / valid_total * 100, 2),
             "listings_with_deposit_count": len(has_deposit),
             "listings_with_deposit_pct": round(len(has_deposit) / total * 100, 2),
         }

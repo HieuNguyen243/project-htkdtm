@@ -6,10 +6,9 @@ import unicodedata
 import urllib.request
 import pandas as pd
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 
 from .data_repository import DataRepository
+from .corpus_index import retrieve_crawl
 
 
 def safe_json(value):
@@ -184,14 +183,11 @@ def calculate_kpis(df):
     }
 
 
-def _filter_df_for_query(question, df):
+def _filter_df_for_query(question, df, inherited_filters=None):
     """Lọc lát cắt dữ liệu tương ứng với quận, loại phòng, mức giá, nguồn trong câu hỏi."""
-    if df is None or df.empty:
-        return df, {}
-
     q_norm = _strip_accents(question)
     slice_df = df.copy()
-    filters = {}
+    filters = dict(inherited_filters or {})
 
     # 1. Quận (hỗ trợ hỏi 1 hoặc nhiều quận cùng lúc)
     district_aliases = {
@@ -203,8 +199,7 @@ def _filter_df_for_query(question, df):
         dist for dist, keys in district_aliases.items()
         if any(k in q_norm for k in keys)
     ]
-    if matched_districts and "district" in slice_df.columns:
-        slice_df = slice_df[slice_df["district"].isin(matched_districts)]
+    if matched_districts:
         filters["districts"] = matched_districts
 
     # 2. Loại phòng
@@ -221,15 +216,13 @@ def _filter_df_for_query(question, df):
     ]
     # Tránh lọc 'phong tro' chung chung nếu user chỉ hỏi thị trường phòng trọ tổng quát hoặc nhắc cả studio
     specific_types = [t for t in matched_types if t != "room"]
-    if specific_types and "room_type" in slice_df.columns:
-        slice_df = slice_df[slice_df["room_type"].isin(specific_types)]
+    if specific_types:
         filters["room_types"] = specific_types
 
     # 3. Ngưỡng giá (ví dụ "dưới 3 triệu", "duoi 3.5 tr")
-    price_match = re.search(r"(?:duoi|<=|toi da|khong qua)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|trieu|m)\b", q_norm)
+    price_match = re.search(r"(?:duoi|<=|toi da|khong qua|ngan sach)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|trieu|m)\b", q_norm)
     if price_match and "rent_vnd_month" in slice_df.columns:
         max_rent = float(price_match.group(1).replace(",", ".")) * 1_000_000
-        slice_df = slice_df[pd.to_numeric(slice_df["rent_vnd_month"], errors="coerce") <= max_rent]
         filters["max_rent_vnd"] = int(max_rent)
 
     # 4. Nguồn thu thập
@@ -242,10 +235,21 @@ def _filter_df_for_query(question, df):
         src for src, keys in source_aliases.items()
         if any(k in q_norm for k in keys)
     ]
-    if matched_sources and "source_name" in slice_df.columns:
-        slice_df = slice_df[slice_df["source_name"].isin(matched_sources)]
+    if matched_sources:
         filters["sources"] = matched_sources
 
+    if "khong gioi han ngan sach" in q_norm or "bo gioi han gia" in q_norm:
+        filters.pop("max_rent_vnd", None)
+    if "tat ca loai phong" in q_norm:
+        filters.pop("room_types", None)
+    if "tat ca cac quan" in q_norm:
+        filters.pop("districts", None)
+    for key, column in (("districts", "district"), ("room_types", "room_type"), ("sources", "source_name")):
+        if filters.get(key) and column in slice_df:
+            slice_df = slice_df[slice_df[column].isin(filters[key])]
+    if "max_rent_vnd" in filters and "rent_vnd_month" in slice_df:
+        prices = pd.to_numeric(slice_df["rent_vnd_month"], errors="coerce")
+        slice_df = slice_df[(prices > 0) & (prices <= filters["max_rent_vnd"])]
     return slice_df, filters
 
 
@@ -261,6 +265,8 @@ def retrieve_listings(question, df, top_k=6):
         return []
 
     try:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.metrics.pairwise import cosine_similarity
         vectorizer = TfidfVectorizer(
             lowercase=True,
             ngram_range=(1, 2),
@@ -269,6 +275,9 @@ def retrieve_listings(question, df, top_k=6):
         matrix = vectorizer.fit_transform(corpus)
         query_vector = vectorizer.transform([question or ""])
         scores = cosine_similarity(query_vector, matrix).flatten()
+    except ImportError:
+        tokens = set(_strip_accents(question).split())
+        scores = pd.Series([len(tokens.intersection(_strip_accents(text).split())) for text in corpus]).to_numpy()
     except ValueError:
         return []
 
@@ -339,7 +348,7 @@ def _call_gemini_rest(key, model_name, prompt):
 def generate_with_gemini(prompt, api_key=None):
     """Gọi Gemini (SDK hoặc REST fallback); trả None nếu không khả dụng."""
 
-    key = api_key or os.getenv("GEMINI_API_KEY")
+    key = os.getenv("GEMINI_API_KEY") if api_key is None else api_key
 
     if not key:
         return None, "missing_api_key"
@@ -371,7 +380,7 @@ def generate_with_gemini(prompt, api_key=None):
 
 def _build_rag_fallback_answer(question, kpis, slice_kpis, applied_filters, listings):
     """Sinh câu trả lời fallback chính xác dựa trên số liệu thực của lát cắt & toàn tập."""
-    active_kpi = slice_kpis if applied_filters and slice_kpis["sample_size"] > 0 else kpis
+    active_kpi = slice_kpis if applied_filters else kpis
     n = active_kpi["sample_size"]
     if n == 0:
         return (
@@ -415,89 +424,167 @@ def _build_rag_fallback_answer(question, kpis, slice_kpis, applied_filters, list
             for src, meta in active_kpi["source_quality"].items()
         ]
         lines.append("- **Chất lượng nguồn tin:** " + "; ".join(src_parts))
-    if listings:
-        ids = ", ".join(f"`{item['listing_id']}`" for item in listings[:4])
-        lines.append(f"- **Mã tin dẫn chứng tiêu biểu:** {ids}")
+    lines.extend(_retrieved_reference_lines(listings))
 
     return "\n".join(lines)
 
 
-def ask_rag_assistant(question, api_key=None, repository=None, filtered_df=None):
-    """Hỏi đáp thị trường dựa trên dữ liệu sạch TV1 hoặc lát cắt UI."""
+def _retrieved_reference_lines(listings):
+    if not listings:
+        return ["Không tìm thấy bản ghi tham khảo có nội dung trùng với câu hỏi trong chỉ mục dữ liệu cào."]
+    lines = ["**Tin liên quan trong toàn bộ dữ liệu cào (có thể là tin cũ, trùng hoặc đã bị loại):**"]
+    for item in listings[:3]:
+        title = str(item.get("title") or "Không có tiêu đề").strip()
+        status = item.get("record_status") or "không rõ trạng thái"
+        lines.append(f"- `{item['listing_id']}` · {title} · trạng thái: `{status}`.")
+    return lines
 
-    if filtered_df is not None:
-        df = _to_dataframe(filtered_df)
+
+def _conversation_context(question, history):
+    """Bound prompt history and inherit structured scope only for follow-up questions."""
+    messages = [m for m in (history or []) if m.get("role") in ("user", "assistant")][-12:]
+    prompt_history = [{"role": m["role"], "content": str(m.get("content", ""))[:4000]} for m in messages]
+    previous = next((m.get("context") or {} for m in reversed(messages) if m["role"] == "assistant" and m.get("context")), {})
+    q = _strip_accents(question)
+    followup = bool(re.search(r"^(con\b|the\b|vay\b|neu\b)|\b(quan do|o do|phong do|nhung tin do|giai thich them|noi ro hon|tai sao|bo gioi han|khong gioi han|tat ca loai phong|tat ca cac quan)\b", q))
+    _, explicit_filters = _filter_df_for_query(question, pd.DataFrame(columns=["rent_vnd_month"]))
+    reset_scope = any(term in q for term in ("toan thi truong", "toan bo du lieu", "cau hoi moi"))
+    followup = (followup or bool(previous and not explicit_filters)) and not reset_scope
+    inherited = previous.get("applied_filters", {}) if followup else {}
+    intent = "statistics"
+    for name, terms in {
+        "features": ("yeu to", "anh huong", "tac dong", "dac trung"),
+        "clusters": ("phan khuc", "phan cum", "k-means", "kmeans"),
+        "anomalies": ("bat thuong", "gia hoi", "dinh gia cao"),
+        "model": ("mo hinh", "sai so", "mae", "rmse", "r2", "du bao"),
+    }.items():
+        if any(term in q for term in terms):
+            intent = name
+            break
+    if intent == "statistics" and followup:
+        intent = previous.get("intent", "statistics")
+    return prompt_history, inherited, intent
+
+
+def _ai_fallback_answer(analysis, intent):
+    """Explain measured model outputs when a generative service is unavailable."""
+    if analysis.get("status") not in ("ready", "precomputed"):
+        return "Chưa có kết quả mô hình AI cho tập tin đang hỏi. " + analysis.get("reason", "Cần đủ mẫu hợp lệ và thư viện AI.")
+    price = analysis.get("price_model", {})
+    lines = [f"**Phân tích AI trên {price.get('dataset_size', 0)} tin có giá và diện tích hợp lệ trong phạm vi câu hỏi.**"]
+    if analysis.get("status") == "precomputed":
+        lines.append("Sử dụng báo cáo đã tính sẵn cho bộ dữ liệu này.")
+    if intent == "features":
+        for item in price.get("feature_importance", [])[:5]:
+            lines.append(f"- {item.get('label', item['feature'])}: sai số MAE tăng {item['importance']:,.0f} đồng khi hoán vị đặc trưng.")
+        lines.append("Độ quan trọng phản ánh khả năng dự báo của mô hình trên mẫu kiểm thử, chưa xác lập quan hệ nhân quả.")
+    elif intent == "clusters":
+        cluster = analysis.get("clustering", {})
+        lines.append(f"K-Means chọn {cluster.get('selected_k')} cụm, Silhouette {cluster.get('selected_silhouette')}.")
+        for segment in cluster.get("segments", []):
+            lines.append(f"- {segment['segment_name']}: {segment['listing_count']} tin, trung vị {segment['median_rent']:,.0f} đồng/tháng.")
+    elif intent == "anomalies":
+        anomalies = analysis.get("anomalies", {})
+        lines.append(f"Có {anomalies.get('bargain_count', 0)} tin thấp và {anomalies.get('overpriced_count', 0)} tin cao bất thường so với dự báo ngoài mẫu.")
+        for row in anomalies.get("examples", []):
+            lines.append(f"- Mã tin `{row['listing_id']}` · giá chào {row.get('actual_rent', 0):,.0f} đồng.")
+        lines.append("Cần kiểm tra chất lượng tin và phí phụ trội trước khi đánh giá giá thuê.")
     else:
-        repository = repository or DataRepository()
+        rf = price.get("random_forest", {})
+        baseline = price.get("baseline", {})
+        lines.append(f"Random Forest có MAE {rf.get('MAE', 0):,.0f} đồng, RMSE {rf.get('RMSE', 0):,.0f} đồng, R² {rf.get('R2')}.")
+        lines.append(f"Baseline trung vị có MAE {baseline.get('MAE', 0):,.0f} đồng.")
+    return "\n".join(lines)
+
+
+def ask_rag_assistant(question, api_key=None, repository=None, filtered_df=None,
+                      history=None, analysis_provider=None, ui_context=None):
+    """Search the complete crawl and compute KPIs on the full clean release."""
+    if repository is not None:
         df = repository.load_listings()
-
-    # Tách mặc định tập theo phòng khi tính thống kê giá phòng, trừ khi tập đã lọc chỉ toàn 'person'
-    if not df.empty and "price_basis" in df.columns:
-        room_df = df[df["price_basis"].astype(str).str.strip().str.lower() == "room"].copy()
-        analysis_df = room_df if not room_df.empty else df.copy()
     else:
-        analysis_df = df
-
-    kpis = calculate_kpis(analysis_df)
-    slice_df, applied_filters = _filter_df_for_query(question, analysis_df)
-    slice_kpis = calculate_kpis(slice_df) if applied_filters else kpis
-
-    retrieval_pool = slice_df if (applied_filters and not slice_df.empty) else analysis_df
-    listings = retrieve_listings(question, retrieval_pool, top_k=6)
-
-    context = {
-        "overall_kpis": kpis,
-        "applied_query_filters": applied_filters,
-        "slice_kpis": slice_kpis,
-        "retrieved_listings": listings,
+        df = DataRepository().load_listings()
+    if not df.empty and "price_basis" in df:
+        rooms = df[df["price_basis"].astype(str).str.lower() == "room"]
+        df = rooms if not rooms.empty else df
+    prompt_history, inherited, intent = _conversation_context(question, history)
+    slice_df, filters = _filter_df_for_query(question, df, inherited)
+    crawl = retrieve_crawl(question, top_k=6)
+    kpis = calculate_kpis(slice_df)
+    result = {
+        "sample_size": kpis["sample_size"], "kpis": kpis,
+        "overall_kpis": calculate_kpis(df), "applied_filters": filters,
+        "intent": intent, "sources": crawl["results"], "ai_analysis": {},
+        "indexed_count": crawl["indexed_count"], "retrieval_method": crawl["retrieval_method"],
     }
+    requested_id = re.search(r"\b[a-z][\w-]*:[\w-]+\b", question, re.IGNORECASE)
+    if requested_id:
+        requested_id = requested_id.group(0)
+        listing = next((item for item in crawl["results"]
+                        if item["listing_id"].lower() == requested_id.lower()), None)
+        result.update(intent="listing", sample_size=0,
+                      kpis=calculate_kpis(pd.DataFrame()),
+                      sources=[listing] if listing else [])
+        if listing is None:
+            return dict(result, status="empty", provider="local_corpus",
+                        answer=f"Không tìm thấy mã tin `{requested_id}` trong {crawl['indexed_count']} bản ghi đã lập chỉ mục.")
+        price = pd.to_numeric(listing.get("rent_vnd_month"), errors="coerce")
+        price_text = f"{price:,.0f} đồng/tháng" if pd.notna(price) and price > 0 else "chưa có giá xác thực"
+        status = listing.get("listing_status") or listing.get("record_status") or "không rõ"
+        details = listing.get("description_excerpt") or "Không có mô tả chi tiết."
+        return dict(result, status="success", provider="local_corpus", answer=(
+            f"**{listing.get('title') or requested_id}** (`{requested_id}`)\n\n"
+            f"- Khu vực: {listing.get('district') or 'chưa rõ'}; giá đăng: {price_text}.\n"
+            f"- Trạng thái: `{status}`. Tin lịch sử, trùng hoặc bị loại chỉ dùng tham khảo.\n"
+            f"- Mô tả: {details}\n"
+            f"- Nguồn: {listing.get('source_url') or 'không có URL nguồn'}"
+        ))
+    if slice_df.empty:
+        return dict(result, status="empty", provider="local_statistics",
+                    answer="\n".join([
+                        "Không tìm thấy tin sạch đủ điều kiện thống kê theo câu hỏi. Các tin tham khảo dưới đây không được xác nhận là thỏa mọi điều kiện, đặc biệt là mức giá.",
+                        *_retrieved_reference_lines(crawl["results"]),
+                    ]))
 
-    prompt = f"""
-Bạn là trợ lý phân tích thị trường phòng trọ.
-
-Chỉ sử dụng thông tin trong dữ liệu JSON được cung cấp.
-Không tự tạo số liệu, địa điểm, tiện ích hoặc tin đăng.
-Nếu dữ liệu không đủ để trả lời, hãy nói rõ giới hạn.
-Phân biệt giá trung bình, giá trung vị và số lượng tin.
-Khi nêu ví dụ tin đăng, phải ghi đúng listing_id.
-Không được xem tin có giá thấp hơn dự đoán là chắc chắn rẻ tốt.
-Không suy luận xu hướng tăng giảm theo thời gian từ dữ liệu này.
-
-Câu hỏi:
-{question}
-
-Dữ liệu:
-{json.dumps(context, ensure_ascii=False, default=str)}
-
-Hãy trả lời bằng tiếng Việt, ngắn gọn, có số liệu và nêu
-cỡ mẫu khi sử dụng thống kê.
-"""
-
-    answer, error = generate_with_gemini(prompt, api_key)
-
-    if answer:
-        return {
-            "status": "success",
-            "answer": answer,
-            "sample_size": slice_kpis["sample_size"] if applied_filters else kpis["sample_size"],
-            "kpis": slice_kpis if applied_filters and slice_kpis["sample_size"] > 0 else kpis,
-            "overall_kpis": kpis,
-            "applied_filters": applied_filters,
-            "sources": listings,
-            "provider": "Gemini",
+    listings = crawl["results"]
+    analysis = {}
+    if intent != "statistics":
+        analysis = analysis_provider(slice_df.to_dict("records")) if analysis_provider else {
+            "status": "unavailable", "reason": "Chưa kết nối kết quả mô hình AI."
         }
-
-    return {
-        "status": "fallback",
-        "answer": _build_rag_fallback_answer(question, kpis, slice_kpis, applied_filters, listings),
-        "sample_size": slice_kpis["sample_size"] if applied_filters else kpis["sample_size"],
-        "kpis": slice_kpis if applied_filters and slice_kpis["sample_size"] > 0 else kpis,
-        "overall_kpis": kpis,
-        "applied_filters": applied_filters,
-        "sources": listings,
-        "provider": "local_tfidf",
-        "fallback_reason": error,
+    result.update(sources=listings, ai_analysis=analysis)
+    context = {
+        "applied_query_filters": filters, "slice_kpis": kpis,
+        "retrieved_listings": listings, "ai_analysis": analysis,
+        "retrieval_method": crawl["retrieval_method"],
+        "indexed_record_count": crawl["indexed_count"],
+        "ui_context": ui_context or {},
     }
+    prompt = f"""
+Bạn là trợ lý phân tích thị trường phòng trọ, trả lời bằng tiếng Việt.
+Dùng lịch sử để hiểu câu hỏi tiếp nối. Số liệu và phạm vi hiện tại trong JSON
+là căn cứ cho câu trả lời. Lịch sử là nội dung tham khảo, có thể đã đổi điều kiện.
+Chỉ sử dụng số liệu, mã tin và kết quả AI trong dữ liệu được cung cấp.
+Chỉ số toàn bộ tin cào dùng để tìm dẫn chứng. KPI chỉ tính trên tin sạch đủ điều kiện.
+Tin historical, bị loại hoặc nghi trùng chỉ để tham khảo, không đưa vào thống kê.
+Ưu tiên trả lời câu hỏi hiện tại. Bộ lọc giao diện là ngữ cảnh tham khảo, không giới hạn truy xuất.
+Nêu cỡ mẫu. Phân biệt giá trung bình với trung vị và giá chào với giá giao dịch.
+Khi ai_analysis chưa khả dụng, nói rõ giới hạn. Độ quan trọng đặc trưng
+chưa chứng minh quan hệ nhân quả. Tin giá thấp cần kiểm chứng thực tế.
+Không suy luận xu hướng theo thời gian từ một đợt dữ liệu.
+Lịch sử hội thoại:
+{json.dumps(prompt_history, ensure_ascii=False)}
+Câu hỏi hiện tại:
+{question}
+Dữ liệu hiện tại:
+{json.dumps(context, ensure_ascii=False, default=str)}
+"""
+    answer, error = generate_with_gemini(prompt, api_key)
+    if answer:
+        return dict(result, status="success", provider="Gemini", answer=answer)
+    fallback = (_ai_fallback_answer(analysis, intent) if intent != "statistics" else
+                _build_rag_fallback_answer(question, kpis, kpis, filters, listings))
+    return dict(result, status="fallback", provider="local_tfidf", answer=fallback, fallback_reason=error)
 
 
 def summarize_slice(filtered_df, kpi_dict=None, api_key=None):

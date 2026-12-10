@@ -13,17 +13,16 @@ from ui.components import format_quality_flags, format_room_type, format_vnd
 
 def render_ai_market_view(ai_service: MarketAiService) -> None:
     """Render Tab 2: Valuation model metrics, feature importance, K-Means clustering, and fair price simulation."""
-    st.header("🤖 Phân tích Thị trường bằng Machine Learning (TV3)")
-    st.caption(
-        "Sản phẩm tích hợp trực tiếp từ **Thành viên 3 (Hoàng Phương Thảo — `src/backend/ai/`)**: Ứng dụng mô hình **Random Forest Regressor** "
-        "và **K-Means Clustering** trên tập tin cho thuê theo phòng (`price_basis = 'room'`) để bóc tách yếu tố định giá, phân khúc thị trường và phát hiện tin bất thường."
-    )
+    st.header("Phân tích giá thuê")
+    st.caption("Mô hình Random Forest và phân cụm K-Means sử dụng các tin thuê theo phòng trong bộ lọc.")
 
     # 1. Model Quality Metrics Cards
     metrics = ai_service.get_model_evaluation_metrics()
-    st.markdown("### 1. Đánh giá chất lượng mô hình định giá tham chiếu")
+    st.markdown("### Chất lượng mô hình")
 
-    if metrics.get("status") == "insufficient_data":
+    if metrics.get("status") == "model_unavailable":
+        st.info("Chưa thể tính mô hình cho bộ lọc này. Cài đủ thư viện AI để huấn luyện theo dữ liệu đang chọn.")
+    elif metrics.get("status") == "insufficient_data":
         st.warning(
             f"⚠️ Lát cắt bộ lọc hiện tại chỉ có **`{metrics.get('dataset_size', 0)}` tin theo phòng có giá & diện tích hợp lệ** "
             "(cần tối thiểu 15 tin để huấn luyện và đánh giá mô hình ML). Hãy nới bộ lọc ở thanh bên (ví dụ chọn Cơ sở giá = `Tất cả` hoặc `Theo phòng`)."
@@ -32,7 +31,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
         mode_note = (
             f"Huấn luyện trực tiếp từ TV3 trên `{metrics.get('dataset_size')}` tin hợp lệ (`train={metrics.get('train_size')}`, `test={metrics.get('test_size')}`)"
             if metrics.get("is_live_trained")
-            else f"Hiển thị kết quả đã đánh giá từ báo cáo TV3 trên `{metrics.get('dataset_size')}` tin (môi trường hiện tại chưa cài `scikit-learn`)"
+            else f"Báo cáo lưu sẵn cho toàn bộ dữ liệu trên `{metrics.get('dataset_size')}` tin (môi trường hiện tại chưa cài `scikit-learn`)"
         )
         st.caption(f"Mô hình: `{metrics['algorithm']}` • {mode_note}")
 
@@ -51,7 +50,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
             )
         with m3:
             r2_delta = metrics.get("r2_delta_pct")
-            delta_text = f"{r2_delta:+.1f}% so với Baseline trung vị" if r2_delta is not None else None
+            delta_text = f"{r2_delta:+.1f} điểm phần trăm so với baseline" if r2_delta is not None else None
             st.metric(
                 label="Hệ số xác định (R²)",
                 value=metrics["r2_percentage"],
@@ -71,13 +70,13 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
         col_feat, col_clust = st.columns([1.1, 1.2])
 
         with col_feat:
-            st.markdown("### 2. Các yếu tố tác động mạnh nhất lên giá thuê")
+            st.markdown("### Yếu tố ảnh hưởng đến giá")
             st.caption("Trích xuất bằng Permutation Importance (độ tăng sai số MAE khi hoán vị đặc trưng):")
             features = ai_service.get_feature_importance()
             if features:
                 for f in features:
                     st.write(f"**{f['feature']}** ({f['category']})")
-                    st.progress(f["weight"], text=f"Tỷ trọng tương đối: {f['percentage']}% (tác động MAE +{int(f['importance_mae_impact']):,} đ)")
+                    st.progress(f["percentage"] / 100, text=f"Tỷ trọng tương đối: {f['percentage']}% (tác động MAE +{int(f['importance_mae_impact']):,} đ)")
                 top_f = features[0]
                 st.info(
                     f"💡 **Nhận định từ mô hình:** Yếu tố ảnh hưởng mạnh nhất trong lát cắt này là **{top_f['feature']}** "
@@ -87,7 +86,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
                 st.info("Chưa trích xuất được độ quan trọng đặc trưng dương cho lát cắt này.")
 
         with col_clust:
-            st.markdown(f"### 3. Phân cụm {metrics.get('optimal_clusters', 3)} phân khúc thị trường (K-Means)")
+            st.markdown(f"### Phân cụm {metrics.get('optimal_clusters', 3)} phân khúc thị trường (K-Means)")
             excluded_note = (
                 f" (đã loại `{metrics.get('excluded_area_outliers', 0)}` tin diện tích ngoại lai < 5m²)"
                 if metrics.get("excluded_area_outliers")
@@ -104,9 +103,12 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
 
     st.divider()
 
+    if not ai_service.ml_valid_listings:
+        return
+
     # 3. Interactive Fair Price Estimation Box
-    st.markdown("### 4. Hộp tương tác: Ước lượng giá tham chiếu bằng AI")
-    st.caption("Nhập thông số phòng để mô hình AI của TV3 tính toán mức giá tham chiếu hợp lý:")
+    st.markdown("### Ước lượng giá tham chiếu")
+    st.caption("Nhập đặc điểm phòng để ước lượng giá chào thuê. Biên ±10% chỉ minh họa độ lệch quanh dự báo.")
 
     with st.container(border=True):
         c_in1, c_in2, c_in3 = st.columns(3)
@@ -118,7 +120,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
                 "Loại phòng:",
                 options=list(ROOM_TYPES.keys()),
                 format_func=lambda k: ROOM_TYPES.get(k, k),
-                index=1 if "self_contained" in ROOM_TYPES else 0,
+                index=list(ROOM_TYPES).index("self_contained") if "self_contained" in ROOM_TYPES else 0,
             )
         with c_in3:
             st.markdown("**Tiện nghi phòng:**")
@@ -150,17 +152,17 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
             with r_col1:
                 st.metric("Giá tham chiếu AI đề xuất", res["fair_price_formatted"])
             with r_col2:
-                st.metric("Khoảng giá hợp lý (±10%)", f"{res['low_bound_formatted']} – {res['high_bound_formatted']}")
+                st.metric("Biên minh họa ±10%", f"{res['low_bound_formatted']} – {res['high_bound_formatted']}")
             with r_col3:
                 st.metric("Phân khúc gần nhất", res["expected_cluster"], delta=res["price_per_m2_formatted"])
 
-    if metrics.get("status") == "insufficient_data":
+    if metrics.get("status") in ("insufficient_data", "model_unavailable"):
         return
 
     st.divider()
 
     # 4. Outlier Pricing Listings
-    st.markdown("### 5. Phát hiện tin niêm yết giá bất thường (5-Fold Out-of-Fold Residuals)")
+    st.markdown("### Tin có giá chênh lệch lớn so với mô hình")
     outliers = ai_service.detect_pricing_outliers(top_n=5)
     b_pct = int(abs(outliers["thresholds"]["potential_bargain"]) * 100)
     o_pct = int(abs(outliers["thresholds"]["potential_overpriced"]) * 100)
@@ -181,7 +183,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
                 st.markdown(f"**Mã tin: `{b['listing_id']}`** — {b['title']}")
                 st.write(
                     f"📍 **Vị trí:** {b['ward']}, {b['district']} | **Diện tích:** {b['area_m2']} m² | "
-                    f"**Giá thực tế:** `{format_vnd(b['actual_rent'])}/tháng` (Dự báo: `{format_vnd(b['predicted_rent'])}`, chênh `{b['diff_pct']}%`)"
+                    f"**Giá chào:** `{format_vnd(b['actual_rent'])}/tháng` (Dự báo: `{format_vnd(b['predicted_rent'])}`, chênh `{b['diff_pct']}%`)"
                 )
                 flags = format_quality_flags(b["quality_flags"])
                 if flags:
@@ -194,7 +196,7 @@ def render_ai_market_view(ai_service: MarketAiService) -> None:
                 st.markdown(f"**Mã tin: `{o['listing_id']}`** — {o['title']}")
                 st.write(
                     f"📍 **Vị trí:** {o['ward']}, {o['district']} | **Diện tích:** {o['area_m2']} m² | "
-                    f"**Giá thực tế:** `{format_vnd(o['actual_rent'])}/tháng` (Dự báo: `{format_vnd(o['predicted_rent'])}`, chênh `+{o['diff_pct']}%`)"
+                    f"**Giá chào:** `{format_vnd(o['actual_rent'])}/tháng` (Dự báo: `{format_vnd(o['predicted_rent'])}`, chênh `+{o['diff_pct']}%`)"
                 )
                 flags = format_quality_flags(o["quality_flags"])
                 if flags:

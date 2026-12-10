@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-import re
+import hashlib
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any
 
-from config import DEFAULT_GEMINI_API_KEY, DISTRICTS
+from config import DEFAULT_GEMINI_API_KEY
 
 FRONTEND_DIR = Path(__file__).resolve().parents[1]
 BACKEND_DIR = FRONTEND_DIR.parent / "backend"
@@ -23,23 +21,20 @@ try:
     from ai import (  # type: ignore[import-not-found]
         DataRepository as Tv3DataRepository,
         PriceModel as Tv3PriceModel,
-        ask_rag_assistant as tv3_ask_rag_assistant,
         detect_price_anomalies as tv3_detect_price_anomalies,
         run_market_clustering as tv3_run_market_clustering,
-        summarize_slice as tv3_summarize_slice,
     )
-    from ai.rag_chatbot import calculate_kpis as tv3_calculate_kpis  # type: ignore[import-not-found]
 
     TV3_ML_AVAILABLE = True
 except ImportError:
     Tv3DataRepository = None
     Tv3PriceModel = None
-    tv3_ask_rag_assistant = None
     tv3_detect_price_anomalies = None
     tv3_run_market_clustering = None
-    tv3_summarize_slice = None
-    tv3_calculate_kpis = None
     TV3_ML_AVAILABLE = False
+
+# Chat remains available when optional ML packages are absent.
+from ai.rag_chatbot import ask_rag_assistant as chat_answer, summarize_slice as chat_summary
 
 # Cache trained TV3 artifacts by dataset signature across Streamlit reruns
 _TV3_BUNDLE_CACHE: dict[tuple[int, str], dict[str, Any]] = {}
@@ -121,8 +116,12 @@ class MarketAiService:
     def _build_signature(items: list[dict[str, Any]]) -> tuple[int, str]:
         if not items:
             return (0, "empty")
-        ids = [str(item.get("listing_id", "")) for item in items]
-        return (len(ids), f"{ids[0]}|{ids[len(ids) // 2]}|{ids[-1]}")
+        fields = ("listing_id", "rent_vnd_month", "area_m2", "district", "ward", "room_type",
+                  "amenities_json", "fees_json", "quality_flags_json", "duplicate_status")
+        records = [{key: item.get(key) for key in fields} for item in items]
+        records.sort(key=lambda row: str(row["listing_id"]))
+        payload = json.dumps(records, sort_keys=True, ensure_ascii=False, default=str)
+        return (len(records), hashlib.sha256(payload.encode("utf-8")).hexdigest())
 
     def _get_live_bundle(self) -> dict[str, Any] | None:
         """Train (or fetch cached) TV3 PriceModel, anomaly detector, and K-Means bundle."""
@@ -159,7 +158,10 @@ class MarketAiService:
             return live, "ready"
 
         report = _load_precomputed_tv3_report()
-        if report:
+        from providers.supabase_provider import SupabaseProvider
+        reference = SupabaseProvider(supabase_url="", supabase_anon_key="").get_listings_list()
+        reference_service = MarketAiService(reference)
+        if report and self._signature == reference_service._signature:
             return {
                 "price_model": None,
                 "price_eval": report.get("price_model", {}),
@@ -168,14 +170,14 @@ class MarketAiService:
                 "is_live_trained": False,
             }, "precomputed"
 
-        return None, "insufficient_data"
+        return None, "model_unavailable"
 
     def get_model_evaluation_metrics(self) -> dict[str, Any]:
         """Return real RandomForest & K-Means evaluation metrics from TV3."""
         bundle, status = self._get_artifact_data()
         if bundle is None:
             return {
-                "status": "insufficient_data",
+                "status": status,
                 "algorithm": "RandomForestRegressor & K-Means (TV3)",
                 "sample_size": len(self.room_listings),
                 "dataset_size": len(self.ml_valid_listings),
@@ -392,198 +394,76 @@ class MarketAiService:
             "thresholds": raw.get("thresholds", {"potential_bargain": -0.20, "potential_overpriced": 0.25}),
         }
 
+    def _chat_analysis(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        from providers.supabase_provider import SupabaseProvider
+        normalized = SupabaseProvider.from_records(records).get_listings_list()
+        if not TV3_ML_AVAILABLE:
+            local = SupabaseProvider(supabase_url="", supabase_anon_key="").get_listings_list()
+            local_rooms = {r["listing_id"] for r in local if r.get("price_basis") == "room"}
+            if {r["listing_id"] for r in normalized} == local_rooms:
+                normalized = local
+        service = MarketAiService(normalized)
+        try:
+            bundle, status = service._get_artifact_data()
+        except ValueError:
+            return {"status": "unavailable", "reason": "Dữ liệu trong phạm vi câu hỏi chưa đủ đa dạng để chạy mô hình."}
+        if bundle is None:
+            return {"status": status, "reason": "Cần ít nhất 15 tin có giá, diện tích hợp lệ và thư viện AI để phân tích lát cắt này."}
+        price = dict(bundle["price_eval"])
+        price["feature_importance"] = [
+            dict(item, label=FEATURE_DISPLAY_LABELS.get(item["feature"], item["feature"]))
+            for item in price.get("feature_importance", []) if item["importance"] > 0
+        ][:5]
+        outliers = service.detect_pricing_outliers(top_n=3)
+        return {
+            "status": status, "scope": "Các tin khớp bộ lọc giao diện và điều kiện hội thoại",
+            "price_model": price,
+            "clustering": {key: value for key, value in bundle["clustering"].items() if key != "evaluations"},
+            "anomalies": {
+                "bargain_count": outliers["bargain_count"],
+                "overpriced_count": outliers["overpriced_count"],
+                "thresholds": outliers["thresholds"],
+                "examples": outliers["bargains"] + outliers["overpriced"],
+            },
+        }
+
     def ask_rag_assistant(
         self,
         query: str,
         filtered_listings: list[dict[str, Any]],
         gemini_api_key: str | None = None,
+        history: list[dict[str, Any]] | None = None,
+        ui_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Delegate directly to TV3 Grounded RAG Chatbot (TF-IDF + Gemini/Fallback)."""
-        key = gemini_api_key or DEFAULT_GEMINI_API_KEY or ""
-        pool = filtered_listings if filtered_listings else self.listings
-
-        if TV3_ML_AVAILABLE and tv3_ask_rag_assistant is not None:
-            res = tv3_ask_rag_assistant(
-                question=query,
-                api_key=key,
-                filtered_df=pool,
-            )
-            kpis = res.get("kpis", {})
-            engine = (
-                "Gemini 2.5 Flash (TV3 Grounded RAG)"
-                if res.get("provider") == "Gemini"
-                else "TV3 TF-IDF RAG Engine (Offline Fallback)"
-            )
-            return {
-                "answer": res.get("answer", ""),
-                "engine": engine,
-                "status": res.get("status", "fallback"),
-                "fallback_reason": res.get("fallback_reason"),
-                "context": {
-                    "sample_size": res.get("sample_size", kpis.get("sample_size", 0)),
-                    "median_rent": kpis.get("median_rent") or 0,
-                    "avg_rent": kpis.get("average_rent") or 0,
-                    "min_rent": kpis.get("min_rent") or 0,
-                    "max_rent": kpis.get("max_rent") or 0,
-                    "representative_listings": res.get("sources", []),
-                },
-            }
-
-        # Pure-Python fallback nếu môi trường không có scikit-learn
-        return self._pure_python_rag_fallback(query, pool, key)
+        key = DEFAULT_GEMINI_API_KEY if gemini_api_key is None else gemini_api_key
+        res = chat_answer(question=query, api_key=key, history=history,
+                          analysis_provider=self._chat_analysis, ui_context=ui_context)
+        kpis = res["kpis"]
+        return {
+            "answer": res["answer"], "status": res["status"],
+            "engine": "Gemini" if res["provider"] == "Gemini" else "Thống kê và truy xuất cục bộ",
+            "fallback_reason": res.get("fallback_reason"),
+            "context": {
+                "sample_size": res["sample_size"],
+                "median_rent": kpis.get("median_rent"),
+                "avg_rent": kpis.get("average_rent"),
+                "min_rent": kpis.get("min_rent"), "max_rent": kpis.get("max_rent"),
+                "representative_listings": res["sources"],
+                "applied_filters": res["applied_filters"], "intent": res["intent"],
+                "ai_analysis": res["ai_analysis"],
+                "indexed_count": res["indexed_count"],
+                "retrieval_method": res["retrieval_method"],
+            },
+        }
 
     def summarize_slice(
         self,
         filtered_listings: list[dict[str, Any]],
         gemini_api_key: str | None = None,
     ) -> str:
-        """Delegate executive summary directly to TV3 Grounded RAG + Gemini."""
-        key = gemini_api_key or DEFAULT_GEMINI_API_KEY or ""
-        if not filtered_listings:
-            return "### 📋 Tóm tắt điều hành thị trường\n- Không có dữ liệu phù hợp với bộ lọc hiện tại."
-
-        if TV3_ML_AVAILABLE and tv3_summarize_slice is not None:
-            room_subset = [
-                x for x in filtered_listings
-                if x.get("price_basis") == "room"
-            ] or filtered_listings
-            res = tv3_summarize_slice(room_subset, kpi_dict=None, api_key=key)
-            summary = res.get("summary", [])
-            body = summary if isinstance(summary, str) else "\n".join(f"- {line}" for line in summary)
-            badge = "Gemini 2.5 Flash" if res.get("provider") == "Gemini" else "Thống kê trực tiếp TV3"
-            return f"### 📋 Tóm tắt điều hành thị trường ({badge})\n{body}"
-
-        return self._pure_python_summary(filtered_listings, key)
-
-    def _pure_python_rag_fallback(
-        self,
-        query: str,
-        pool: list[dict[str, Any]],
-        api_key: str,
-    ) -> dict[str, Any]:
-        """Fallback RAG nhẹ bằng Python thuần khi môi trường chưa cài scikit-learn."""
-        room_sub = [
-            x for x in pool
-            if x.get("price_basis") == "room" and x.get("rent_vnd_month")
-        ] or [x for x in pool if x.get("rent_vnd_month")]
-
-        q_lower = query.lower()
-        matched_dists = [d for d in DISTRICTS if d.lower() in q_lower]
-        if matched_dists:
-            room_sub = [x for x in room_sub if x.get("district") in matched_dists]
-        if "studio" in q_lower:
-            room_sub = [x for x in room_sub if x.get("room_type") == "studio_mini"]
-        price_m = re.search(r"dưới\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|m)\b", q_lower)
-        if price_m:
-            ceil_vnd = float(price_m.group(1).replace(",", ".")) * 1_000_000
-            room_sub = [x for x in room_sub if float(x["rent_vnd_month"]) <= ceil_vnd]
-
-        # Xếp hạng liên quan đơn giản theo từ khóa khớp tiêu đề/mô tả
-        tokens = [t for t in re.findall(r"\w+", q_lower) if len(t) >= 2]
-        scored = sorted(
-            room_sub,
-            key=lambda x: sum(
-                1 for t in tokens
-                if t in f"{x.get('title', '')} {x.get('description_clean', '')} {x.get('ward', '')}".lower()
-            ),
-            reverse=True,
-        )
-
-        rents = sorted(float(x["rent_vnd_month"]) for x in room_sub)
-        n = len(rents)
-        med = _median(rents)
-        avg = sum(rents) / n if n else 0.0
-        reps = [
-            {
-                "listing_id": r.get("listing_id"),
-                "title": r.get("title", ""),
-                "district": r.get("district", ""),
-                "ward": r.get("ward", ""),
-                "area_m2": r.get("area_m2"),
-                "rent_vnd_month": r.get("rent_vnd_month"),
-            }
-            for r in scored[:6]
-        ]
-        context = {
-            "sample_size": n,
-            "median_rent": med,
-            "avg_rent": avg,
-            "min_rent": rents[0] if rents else 0,
-            "max_rent": rents[-1] if rents else 0,
-            "representative_listings": reps,
-        }
-
-        if api_key:
-            prompt = (
-                f"Trả lời ngắn gọn bằng tiếng Việt cho câu hỏi: '{query}'. "
-                f"Chỉ dùng dữ liệu thật JSON sau, nêu rõ cỡ mẫu n={n} và listing_id: "
-                f"{json.dumps(context, ensure_ascii=False, default=str)}"
-            )
-            gemini_ans = self._call_gemini_rest(api_key, prompt)
-            if gemini_ans:
-                return {"answer": gemini_ans, "engine": "Gemini 2.5 Flash (Grounded REST)", "status": "success", "context": context}
-
-        u3_count = sum(1 for r in rents if r <= 3_000_000)
-        u3_pct = round(u3_count / n * 100, 1) if n else 0.0
-        answer = (
-            f"**Kết quả truy xuất dữ liệu sạch (Cỡ mẫu đối chiếu: n = {n} tin):**\n\n"
-            f"- **Giá thuê trung vị:** `{_fmt_vnd(med)}/tháng` | **Trung bình:** `{_fmt_vnd(avg)}/tháng`\n"
-            f"- **Biên độ giá:** `{_fmt_vnd(context['min_rent'])}` – `{_fmt_vnd(context['max_rent'])}`\n"
-            f"- **Tỷ lệ phù hợp ≤ 3 triệu:** `{u3_pct}%` (`{u3_count}/{n}` tin)\n"
-        )
-        return {"answer": answer, "engine": "Keyword RAG Engine (No-sklearn Fallback)", "status": "fallback", "context": context}
-
-    def _pure_python_summary(self, filtered_listings: list[dict[str, Any]], api_key: str) -> str:
-        pool = [
-            x for x in filtered_listings
-            if x.get("price_basis") == "room" and x.get("rent_vnd_month")
-        ] or [x for x in filtered_listings if x.get("rent_vnd_month")]
-        rents = [float(x["rent_vnd_month"]) for x in pool]
-        areas = [float(x["area_m2"]) for x in pool if x.get("area_m2") and float(x["area_m2"]) > 0]
-        n = len(rents)
-        med = _median(rents)
-        med_area = _median(areas)
-        u3_count = sum(1 for r in rents if r <= 3_000_000)
-        u3_pct = round(u3_count / n * 100, 1) if n else 0.0
-
-        if api_key and n > 0:
-            stats = {"sample_size": n, "median_rent": med, "median_area": med_area, "under_3m_count": u3_count, "under_3m_pct": u3_pct}
-            prompt = (
-                "Viết 3-5 gạch đầu dòng tóm tắt điều hành bằng tiếng Việt dựa đúng trên số liệu KPI sau, "
-                f"không tự bịa thêm số: {json.dumps(stats, ensure_ascii=False)}"
-            )
-            gemini_ans = self._call_gemini_rest(api_key, prompt)
-            if gemini_ans:
-                return f"### 📋 Tóm tắt điều hành thị trường (Gemini 2.5 Flash)\n{gemini_ans}"
-
-        return (
-            f"### 📋 Tóm tắt điều hành thị trường (Thống kê thực tế lát cắt)\n"
-            f"- **Quy mô tập mẫu:** Phân tích trên `{n}` tin đăng hợp lệ.\n"
-            f"- **Mặt bằng giá:** Giá thuê trung vị đạt `{_fmt_vnd(med)}/tháng` | Diện tích trung vị: `{med_area:.1f} m²`.\n"
-            f"- **Phân bổ ngân sách ≤ 3 triệu:** `{u3_pct}%` nguồn cung trong lát cắt này (`{u3_count}/{n}` tin) có giá ≤ 3 triệu đồng/tháng.\n"
-            f"- **Khuyến nghị kiểm chứng:** Đối chiếu thực địa biểu phí điện nước và tiền cọc trước khi giao dịch."
-        )
-
-    @staticmethod
-    def _call_gemini_rest(api_key: str, prompt: str) -> str | None:
-        model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-        payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
-                if resp.status == 200:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    candidates = data.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        if parts:
-                            return parts[0].get("text", "")
-        except Exception:
-            pass
-        return None
+        key = DEFAULT_GEMINI_API_KEY if gemini_api_key is None else gemini_api_key
+        room_subset = [x for x in filtered_listings if x.get("price_basis") == "room"] or filtered_listings
+        res = chat_summary(room_subset, api_key=key)
+        summary = res["summary"]
+        body = summary if isinstance(summary, str) else "\n".join(f"- {line}" for line in summary)
+        return f"### Tóm tắt dữ liệu đang chọn\n{body}"

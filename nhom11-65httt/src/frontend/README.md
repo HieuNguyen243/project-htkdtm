@@ -14,11 +14,11 @@
 - **TV1 (Nguyễn Ngọc Hiếu):** 672 tin sạch (36 cột chuẩn), bóc tách biểu phí lồng, 4 mã tọa độ, danh mục cờ chất lượng in hoa.
 - **TV2 (Trần Thị Minh Thư):** 3 Dashboard Apache Superset BI (`phongtro-market`, `phongtro-affordability`, `phongtro-quality`) và 4 View Data Mart Supabase (`mart_listings`, `mart_market_summary`, `mart_affordability`, `mart_data_quality`).
 - **TV3 (Hoàng Phương Thảo):** Mô hình Machine Learning định lượng thị trường (`RandomForestRegressor`, `K-Means`) và Trợ lý AI Grounded RAG + Google Gemini API trong `src/backend/ai/`.
-- **TV4 (Trịnh Khắc Hưng):** Xây dựng Cổng Báo cáo Phân tích Streamlit 4 Tab, quản lý kết nối Superset, SupabaseProvider kèm offline fallback an toàn, và giao diện hỏi đáp AI có đối chiếu dữ liệu thật.
+- **TV4 (Trịnh Khắc Hưng):** Xây dựng Cổng Báo cáo Phân tích Streamlit 3 tab và cửa sổ hỏi đáp nổi, quản lý kết nối Superset, SupabaseProvider kèm offline fallback an toàn, và giao diện hỏi đáp AI có đối chiếu dữ liệu thật.
 
 ```text
 src/frontend/
-├── app.py                      # Điểm chạy chính của Cổng Báo Cáo BI & AI (4 Tab chuẩn)
+├── app.py                      # Điểm chạy chính của Cổng Báo Cáo BI & AI (3 tab và chatbot nổi)
 ├── config.py                   # Cấu hình 36 cột schema, danh mục động, Superset & Supabase & Gemini
 ├── state.py                    # Quản lý session_state
 ├── requirements.txt            # Thư viện phụ thuộc
@@ -35,8 +35,8 @@ src/frontend/
 ├── ui/
 │   ├── bi_view.py              # Tab 1: Nhúng 3 Dashboard Superset (8089) & preview KPI Data Mart TV2
 │   ├── ai_market_view.py       # Tab 2: Chỉ số ML (MAE, RMSE, R²), Feature Importance, K-Means, Ước lượng giá AI
-│   ├── rag_chat_view.py        # Tab 3: Trợ lý AI Grounded RAG + Gemini, nút Executive Summary, khối dẫn chứng thật
-│   ├── data_explorer_view.py   # Tab 4: Tra cứu 672 tin sạch TV1 (100% Read-only), bộ lọc đa chiều, chi tiết tin
+│   ├── rag_chat_view.py        # Cửa sổ hỏi đáp nổi: RAG + Gemini, tóm tắt và tin dẫn chứng
+│   ├── data_explorer_view.py   # Tab 3: Tra cứu 672 tin sạch TV1 (100% Read-only), bộ lọc đa chiều, chi tiết tin
 │   └── components.py           # Hàm định dạng: phí lồng TV1, 3 trạng thái tiện ích, 4 geo_confidence, 9 cờ chất lượng
 ├── scripts/
 │   └── run_checks.py           # Bộ kiểm tra tự động (cú pháp, schema, 27 bài unit test)
@@ -62,6 +62,23 @@ src/frontend/
 ---
 
 ## 3. Hướng Dẫn Khởi Chạy Ứng Dụng
+
+### Phạm vi dữ liệu của chatbot
+
+Chatbot tạo chỉ mục tìm kiếm từ `data/listings_all.csv` (gồm tin được nhận,
+chờ kiểm tra, bị loại và bản phụ trùng) và
+`data/thuephongtro_rooms_historical.csv` (tin lịch sử). Bản dữ liệu hiện tại
+có 698 tin trong chỉ mục. Văn bản từng tin được biểu diễn bằng TF-IDF và
+vector Truncated SVD để truy xuất; chỉ mục tự dựng lại khi hai tệp thay đổi.
+Bộ lọc trên giao diện không thu hẹp phạm vi tìm kiếm. Bộ lọc được nêu trong
+câu hỏi hoặc được kế thừa từ câu hỏi tiếp nối chỉ áp dụng cho KPI trên
+`data/listings.csv`. Tin bị loại, trùng và quá hạn chỉ là thông tin tham khảo,
+không góp vào KPI. Các tệp `*_rejected.csv` chỉ có URL/lý do, không có nội dung
+tin, nên không tạo vector cho chúng.
+
+Nếu Gemini không khả dụng, chatbot vẫn trả KPI và các tin liên quan từ chỉ
+mục. Khi không có tin sạch thỏa điều kiện thống kê, chatbot nói rõ điều đó và
+phân biệt các tin tham khảo với kết quả thỏa điều kiện.
 
 Yêu cầu **Python >= 3.10**.
 
