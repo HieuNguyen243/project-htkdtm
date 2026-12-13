@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard/
+Disallow: /8zr2/
+Sitemap: https://muaban.net/sitemaps/index.xml

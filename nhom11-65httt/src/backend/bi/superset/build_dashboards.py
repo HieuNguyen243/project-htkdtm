@@ -2,7 +2,6 @@ import argparse, getpass, json, os, uuid
 from urllib.parse import quote
 from pathlib import Path
 import requests
-from dotenv import dotenv_values
 
 BASE=Path(__file__).parent
 DB='PhongTro BI Demo'
@@ -69,13 +68,21 @@ def layout(rows,charts,title):
     return p
 
 def main():
-    global DB, ORIGIN
+    global DB, ORIGIN, P, A, Q
     ap=argparse.ArgumentParser(); ap.add_argument('--url',default='http://localhost:8088'); ap.add_argument('--user',default='admin'); ap.add_argument('--export',action='store_true'); ap.add_argument('--bootstrap',action='store_true',help='Create missing database connection and datasets'); ap.add_argument(
         '--mode',
         choices=['local', 'cloud'],
         default='local'
     )
+    ap.add_argument('--batch-history', action='store_true', help='Use real per-batch history views; portal guest RLS selects the batch')
     args=ap.parse_args()
+    if args.batch_history:
+        if args.mode != 'cloud':
+            ap.error('--batch-history requires --mode cloud (real data)')
+        mapping = {view: view.replace('vw_', 'vw_batch_', 1) for view in (P, A, Q)}
+        for chart in D1 + D2 + D3:
+            chart['ds'] = mapping.get(chart['ds'], chart['ds'])
+        P, A, Q = mapping[P], mapping[A], mapping[Q]
 
     if args.mode == 'cloud':
         DB = 'PhongTro BI Cloud'
@@ -91,6 +98,7 @@ def main():
     dbs=[d for d in api.all('/database/') if d['database_name']==DB]
     if not dbs and args.bootstrap:
         if args.mode == 'cloud':
+            from dotenv import dotenv_values
             cfg = dotenv_values(BASE.parent / '.env.reader')
 
             required = [
@@ -137,7 +145,7 @@ def main():
         db=d.get('database') or {}; dbname=db.get('database_name') if isinstance(db,dict) else None
         if d.get('schema')=='analytics' and (dbname==DB or (isinstance(db,dict) and db.get('id')==dbid)):
             datasets[d['table_name']]=d['id']
-    required={P,A,Q,B,'vw_listing_current'}
+    required={P,A,Q,B}
     if args.bootstrap:
         for table in sorted(required-datasets.keys()):
             datasets[table]=api.call('POST','/dataset/',json={'database':dbid,'schema':'analytics','table_name':table})['id']

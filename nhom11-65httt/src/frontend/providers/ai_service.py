@@ -434,14 +434,16 @@ class MarketAiService:
         gemini_api_key: str | None = None,
         history: list[dict[str, Any]] | None = None,
         ui_context: dict[str, Any] | None = None,
+        gemini_model: str | None = None,
     ) -> dict[str, Any]:
         key = DEFAULT_GEMINI_API_KEY if gemini_api_key is None else gemini_api_key
         res = chat_answer(question=query, api_key=key, history=history,
-                          analysis_provider=self._chat_analysis, ui_context=ui_context)
+                          filtered_df=self.listings, analysis_provider=self._chat_analysis,
+                          ui_context=ui_context, model_name=gemini_model)
         kpis = res["kpis"]
         return {
             "answer": res["answer"], "status": res["status"],
-            "engine": "Gemini" if res["provider"] == "Gemini" else "Thống kê và truy xuất cục bộ",
+            "engine": "Gemini" if res["provider"] == "Gemini" else "Số liệu cục bộ" if res["provider"] != "local_policy" else None,
             "fallback_reason": res.get("fallback_reason"),
             "context": {
                 "sample_size": res["sample_size"],
@@ -453,7 +455,7 @@ class MarketAiService:
                 "ai_analysis": res["ai_analysis"],
                 "indexed_count": res["indexed_count"],
                 "retrieval_method": res["retrieval_method"],
-            },
+            } if res["sample_size"] or res["sources"] else None,
         }
 
     def summarize_slice(

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import urllib.parse
 import urllib.request
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -59,10 +59,9 @@ def _parse_json_value(value: Any, fallback: Any) -> Any:
 def _to_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
-    if isinstance(value, Decimal):
-        return float(value)
     try:
-        return float(value)
+        number = float(value)
+        return number if math.isfinite(number) else None
     except (ValueError, TypeError):
         return None
 

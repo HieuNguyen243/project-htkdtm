@@ -8,10 +8,14 @@ VIEWS_DIR = BASE_DIR / "database" / "views"
 
 VIEW_FILES = [
     "vw_listing_current.sql",
+    "vw_listing_by_batch.sql",
     "vw_market_price.sql",
     "vw_affordability.sql",
     "vw_listing_quality.sql",
     "vw_import_batch_quality.sql",
+    "vw_batch_market_price.sql",
+    "vw_batch_affordability.sql",
+    "vw_batch_listing_quality.sql",
 ]
 
 

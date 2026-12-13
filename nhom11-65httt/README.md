@@ -191,7 +191,6 @@ Các tệp đầu ra chính:
 Tài liệu chi tiết:
 
 - [README Bot thu thập dữ liệu](src/backend/bot/README.md)
-- [Tài liệu bàn giao TV1](docs/ban_giao_tv1/README.md)
 
 ### 7.2. Phân hệ cơ sở dữ liệu và BI – TV2
 
@@ -313,7 +312,6 @@ Kết quả AI mang tính hỗ trợ tham khảo, không thay thế việc xác 
 Mã nguồn:
 
 - [AI và Machine Learning](src/backend/ai/)
-- [Thuật toán gợi ý](src/backend/recommender/)
 
 ### 7.4. Phân hệ giao diện và tích hợp – TV4
 
@@ -339,16 +337,18 @@ Tài liệu chi tiết: [README phân hệ Streamlit](src/frontend/README.md).
 ```text
 nhom11-65httt/
 ├── README.md
-├── config/
+├── danhsachnhom.md
 ├── data/
-│   ├── reference/
-│   └── releases/
+│   └── reference/
 ├── docs/
-│   ├── ban_giao_tv1/
+│   ├── De_cuong_BTL_BI_He_thong_phan_tich_thi_truong_phong_tro.docx
+│   ├── Nhiem_vu_*.pdf
+│   ├── bao_cao_danh_gia.md
 │   └── bi/
 ├── evaluation/
-├── fixtures/
-├── tests/
+│   ├── run_tv3_evaluation.py
+│   └── results/
+│       └── tv3_market_report.json
 └── src/
     ├── backend/
     │   ├── bot/
@@ -361,37 +361,27 @@ nhom11-65httt/
     │   ├── bi/
     │   │   ├── importer/
     │   │   ├── superset/
-    │   │   ├── tests/
     │   │   ├── cloud_database.py
     │   │   ├── docker-compose.cloud.yml
     │   │   └── setup_bi_cloud.sh
-    │   ├── ai/
-    │   │   ├── price_model.py
-    │   │   ├── clustering.py
-    │   │   ├── anomaly.py
-    │   │   ├── market_analytics.py
-    │   │   ├── rag_chatbot.py
-    │   │   └── report_generator.py
-    │   └── recommender/
-    │       ├── engine.py
-    │       ├── filters.py
-    │       ├── scoring.py
-    │       ├── ranker.py
-    │       └── explainer.py
+    │   └── ai/
+    │       ├── price_model.py
+    │       ├── clustering.py
+    │       ├── anomaly.py
+    │       ├── market_analytics.py
+    │       ├── rag_chatbot.py
+    │       ├── corpus_index.py
+    │       └── report_generator.py
     ├── database/
     │   ├── migrations/
     │   ├── views/
     │   ├── data_mart/
-    │   ├── supabase/
-    │   └── validation/
+    │   └── supabase/
     └── frontend/
         ├── app.py
         ├── config.py
-        ├── state.py
         ├── providers/
         ├── ui/
-        ├── fixtures/
-        ├── tests/
         └── requirements.txt
 ```
 
@@ -831,13 +821,12 @@ Dữ liệu hiện phục vụ mục đích nghiên cứu và học tập. Quy�
 
 | Tài liệu | Liên kết |
 |---|---|
-| Bàn giao dữ liệu TV1 | [Xem tài liệu](docs/ban_giao_tv1/README.md) |
 | Bot thu thập dữ liệu | [Xem README](src/backend/bot/README.md) |
 | Cơ sở dữ liệu | [Xem README](src/database/README.md) |
 | Phân hệ BI | [Xem README](src/backend/bi/README.md) |
 | Tài liệu thiết kế BI | [Xem tài liệu](docs/bi/) |
 | AI và Machine Learning | [Xem mã nguồn](src/backend/ai/) |
-| Thuật toán gợi ý | [Xem mã nguồn](src/backend/recommender/) |
+| Báo cáo đánh giá AI | [Xem báo cáo](docs/bao_cao_danh_gia.md) |
 | Giao diện Streamlit | [Xem README](src/frontend/README.md) |
 
 ---

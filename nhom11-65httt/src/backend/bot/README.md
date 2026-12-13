@@ -66,6 +66,13 @@ Thư mục bot đã được bổ sung hạ tầng dùng chung cho các nguồn 
 - `evaluate.py`: Đánh giá P/R/F1 theo từng trường và precision/recall cặp trùng trên tập fixture giả lập (`fixtures/synthetic_eval.json`) hoặc mẫu đối chứng thực (`fixtures/real_eval_sample.json`).
 - `scheduler.py`: Lập lịch chạy pipeline định kỳ theo giờ Việt Nam (`06:00,18:00` mặc định).
 
+Khi có `--snapshot`, pipeline lưu thêm nguyên byte các CSV nguồn (kể cả tệp lịch sử)
+vào `data/releases/<version>/raw/`, kèm checksum trong mục `raw_files` của manifest.
+Nhờ đó tab Dữ liệu thu thập xem được các quan sát gốc sau khi bot cập nhật tệp hiện tại.
+Snapshot có cùng phút phát hành được cấp tên phiên bản riêng để không ghi đè lịch sử.
+Thời gian/mã chạy ETL không được coi là thời gian thu thập; `collected_at` trong tệp
+gốc vẫn được giữ nguyên. Scheduler đã bật `save_snapshot=True` cho mỗi lần chạy.
+
 ### Chạy ETL Pipeline, Đánh giá và Kiểm thử
 
 ```powershell

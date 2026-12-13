@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "batches": [
+    {
+      "id": "batch_202611_01_real",
+      "directory": "november_2026_01",
+      "sequence": 1,
+      "label": "Đợt 1 · Tháng 11/2026",
+      "status": "ready",
+      "data_origin": "real",
+      "raw_count": 698,
+      "listing_count": 672,
+      "publication_window": null,
+      "coverage_note": "Bộ dữ liệu cũ thu thập tháng 11; không bảo đảm mọi tin có ngày đăng tháng 11. Không suy ra nhu cầu hoặc tổng cung toàn thị trường."
+    },
+    {
+      "id": "batch_202612_02_real",
+      "directory": "december_2026_02",
+      "sequence": 2,
+      "label": "Đợt 2 · Tháng 12/2026",
+      "status": "ready",
+      "data_origin": "real",
+      "raw_count": 111,
+      "listing_count": 110,
+      "publication_window": {
+        "from": "2026-12-01T00:00:00+07:00",
+        "through": "2026-12-13T16:18:19.656708+07:00"
+      },
+      "coverage_note": "Tin có ngày đăng xác thực từ 01–13/12/2026 trong các trang đã quét; có giới hạn phân trang, không phải toàn bộ thị trường. MixStay không cung cấp ngày đăng xác thực nên được lưu riêng."
+    }
+  ]
+}

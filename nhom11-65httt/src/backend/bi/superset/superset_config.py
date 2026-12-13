@@ -1,4 +1,5 @@
 import os
+import hashlib
 from urllib.parse import quote_plus
 
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
@@ -24,6 +25,14 @@ WTF_CSRF_ENABLED = True
 FEATURE_FLAGS = {
     "EMBEDDED_SUPERSET": True,
 }
+
+# Embedded SDK guest tokens are restricted to their dashboard resource. Derive a
+# stable secret from the existing deployment secret unless explicitly supplied.
+GUEST_TOKEN_JWT_SECRET = os.environ.get("GUEST_TOKEN_JWT_SECRET") or hashlib.sha256(
+    (SECRET_KEY + ":market-report-guest").encode()
+).hexdigest()
+GUEST_TOKEN_JWT_EXP_SECONDS = 300
+GUEST_ROLE_NAME = "Gamma"
 
 LANGUAGES = {
     "en": {

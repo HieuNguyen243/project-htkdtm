@@ -1,0 +1,57 @@
+{
+  "data_origin": "real",
+  "publication_from": "2026-12-01T00:00:00+07:00",
+  "publication_through": "2026-12-13T16:18:19.656708+07:00",
+  "sources": [
+    {
+      "source": "phongtro123",
+      "status": "completed",
+      "pages_scanned": 9,
+      "details_fetched": 179,
+      "started_at": "2026-12-13T09:18:19.657706+00:00",
+      "counts": {
+        "accepted": 17,
+        "outside_publication_window": 149,
+        "unknown_publication_date": 0,
+        "parse_rejected": 13
+      },
+      "errors": [],
+      "finished_at": "2026-12-13T09:23:28.006129+00:00",
+      "accepted_unique": 17
+    },
+    {
+      "source": "muaban",
+      "status": "completed",
+      "pages_scanned": 15,
+      "details_fetched": 217,
+      "started_at": "2026-12-13T09:18:19.658705+00:00",
+      "counts": {
+        "accepted": 94,
+        "outside_publication_window": 0,
+        "unknown_publication_date": 0,
+        "parse_rejected": 123
+      },
+      "errors": [],
+      "finished_at": "2026-12-13T09:23:58.197492+00:00",
+      "accepted_unique": 94
+    },
+    {
+      "source": "mixstay",
+      "status": "completed",
+      "pages_scanned": 3,
+      "details_fetched": 56,
+      "started_at": "2026-12-13T09:18:19.658705+00:00",
+      "counts": {
+        "accepted": 0,
+        "outside_publication_window": 0,
+        "unknown_publication_date": 56,
+        "parse_rejected": 0
+      },
+      "errors": [],
+      "finished_at": "2026-12-13T09:19:53.130405+00:00",
+      "accepted_unique": 0
+    }
+  ],
+  "accepted_unique": 111,
+  "coverage_note": "Public pages scanned with configured pagination limits; not a census of every December posting."
+}

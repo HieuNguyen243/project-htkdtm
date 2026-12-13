@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import json
 import logging
 import subprocess
@@ -284,16 +285,27 @@ def run_pipeline(
     if not skip_scrape:
         run_scrapers(bots, logger)
 
+    source_csvs = find_source_csvs(data_dir)
+    # Preserve the exact input bytes when a release is archived. The collector
+    # exports may contain several collection timestamps; the ETL run ID is not
+    # a substitute for those original observation times.
+    snapshot_sources = sorted(set(source_csvs + list(data_dir.glob("*_rooms_historical.csv"))))
+    raw_snapshot = {path.name: path.read_bytes() for path in snapshot_sources} if save_snapshot else {}
+
     raw_count = 0
     deduped_inputs: dict[str, dict[str, str]] = {}
     review_rows: list[dict[str, str]] = []
 
-    for csv_path in find_source_csvs(data_dir):
-        with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+    for csv_path in source_csvs:
+        with (io.StringIO(raw_snapshot[csv_path.name].decode("utf-8-sig"), newline="") if save_snapshot
+              else csv_path.open(encoding="utf-8-sig", newline="")) as stream:
             for raw in csv.DictReader(stream):
                 raw_count += 1
                 lid = clean_text(str(raw.get("listing_id") or ""))
-                raw_ref = f"data/{csv_path.name}#{lid}"
+                try:
+                    raw_ref = f"{csv_path.resolve().relative_to(DATA_DIR.parent.resolve()).as_posix()}#{lid}"
+                except ValueError:
+                    raw_ref = f"data/{csv_path.name}#{lid}"
                 normalized = normalize_row(raw, raw_ref=raw_ref, run_id=run_id)
                 status, reason = classify_row(normalized)
                 normalized["record_status"] = status
@@ -345,6 +357,14 @@ def run_pipeline(
     atomic_write_csv(review_path, REVIEW_FIELDS, review_rows)
 
     dataset_version = f"v{now_vn.strftime('%Y%m%d_%H%M')}"
+    release_dir = None
+    if save_snapshot:
+        release_dir = data_dir / "releases" / dataset_version
+        if release_dir.exists():
+            # Multiple ETL executions in one minute must not overwrite history.
+            dataset_version = f"v{datetime.now(VN_TZ).strftime('%Y%m%d_%H%M%S_%f')}"
+            release_dir = data_dir / "releases" / dataset_version
+        release_dir.mkdir(parents=True, exist_ok=False)
     district_counts = dict(Counter(row["district"] for row in ordered_published))
     source_counts = dict(Counter(row["source_name"] for row in ordered_published))
     price_basis_counts = dict(Counter(row["price_basis"] for row in ordered_published))
@@ -389,13 +409,20 @@ def run_pipeline(
             if file_path.exists()
         },
     }
+    if save_snapshot:
+        manifest["raw_files"] = {
+            f"raw/{name}": {"sha256": hashlib.sha256(content).hexdigest()}
+            for name, content in raw_snapshot.items()
+        }
     manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2)
     manifest_path.write_text(manifest_text, encoding="utf-8")
     if save_snapshot:
-        release_dir = data_dir / "releases" / dataset_version
         atomic_write_csv(release_dir / "listings.csv", STANDARD_FIELDS, ordered_published)
         atomic_write_csv(release_dir / "listings_all.csv", STANDARD_FIELDS, ordered_all)
         atomic_write_csv(release_dir / "records_to_review.csv", REVIEW_FIELDS, review_rows)
+        (release_dir / "raw").mkdir()
+        for name, content in raw_snapshot.items():
+            (release_dir / "raw" / name).write_bytes(content)
         (release_dir / "manifest.json").write_text(manifest_text, encoding="utf-8")
 
     logger.info(

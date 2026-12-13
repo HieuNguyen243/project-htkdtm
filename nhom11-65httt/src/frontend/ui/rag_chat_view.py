@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from typing import Any
+import logging
+import math
 
 import streamlit as st
 
 from providers.ai_service import MarketAiService
 from ui.components import format_vnd
+from ai.chat_policy import failure_reply
+
+logger = logging.getLogger(__name__)
 
 
 SUGGESTED_QUESTIONS: tuple[str, ...] = (
     "Giá thuê trung vị phòng trọ tại Cầu Giấy và Đống Đa chênh lệch bao nhiêu?",
-    "Với ngân sách dưới 3 triệu/tháng, tôi có thể thuê được phòng như thế nào ở Thanh Xuân?",
+    "Tỷ lệ tin có giá dưới 3 triệu/tháng tại Thanh Xuân là bao nhiêu?",
     "Những yếu tố nào tác động mạnh nhất đến giá thuê phòng trọ sinh viên?",
     "Tỷ lệ tin đăng thiếu thông tin tiền cọc và tọa độ trong bộ dữ liệu là bao nhiêu?",
 )
@@ -52,7 +57,12 @@ def _render_chat_window(
                   on_click=_toggle_chat_size, width="stretch")
     with reset_control:
         reset = st.button("↻", key="rag_reset", help="Bắt đầu hội thoại mới", width="stretch")
-    st.caption("Tìm trên toàn bộ dữ liệu cào · Bộ lọc giao diện chỉ là ngữ cảnh tham khảo")
+    if (ui_context or {}).get("data_origin") == "synthetic":
+        st.caption(f"MÔ PHỎNG · Chỉ dùng snapshot {ui_context.get('snapshot_date', '')} đang chọn")
+    elif (ui_context or {}).get("batch_id"):
+        st.caption(f"Chỉ hỏi đáp trên {ui_context.get('batch_label', ui_context['batch_id'])} đang chọn ở sidebar")
+    else:
+        st.caption("Tìm trên toàn bộ dữ liệu cào · Bộ lọc giao diện chỉ là ngữ cảnh tham khảo")
 
     if reset:
         for key in ("rag_messages", "rag_pending_query", "rag_summary"):
@@ -61,7 +71,11 @@ def _render_chat_window(
 
     with st.expander("Tóm tắt dữ liệu đang chọn"):
         if st.button("Sinh tóm tắt", key="rag_summarize", disabled=not active_listings):
-            summary_text = ai_service.summarize_slice(active_listings, gemini_api_key=gemini_api_key)
+            try:
+                summary_text = ai_service.summarize_slice(active_listings, gemini_api_key=gemini_api_key)
+            except Exception as exc:
+                logger.warning("chat summary unavailable: %s", type(exc).__name__)
+                summary_text = failure_reply("data_unavailable")
             st.session_state["rag_summary"] = summary_text
         if st.session_state.get("rag_summary"):
             st.markdown(st.session_state["rag_summary"])
@@ -77,9 +91,8 @@ def _render_chat_window(
             {
                 "role": "assistant",
                 "content": (
-                    "Xin chào! Tôi là Trợ lý AI phân tích thị trường phòng trọ sinh viên. "
-                    "Bạn có thể hỏi tôi bất kỳ thông tin nào về mặt bằng giá, tiện ích, tương quan chi phí các quận Đống Đa, Thanh Xuân, Cầu Giấy. "
-                    "Bạn có thể mở phần dẫn chứng để kiểm tra số liệu của câu trả lời."
+                    "Bạn có thể hỏi về giá thuê, số tin và chất lượng dữ liệu tại Cầu Giấy, Đống Đa, Thanh Xuân. "
+                    "Số liệu đối chiếu nằm trong phần dẫn chứng."
                 ),
                 "context": None,
                 "engine": "System",
@@ -94,7 +107,7 @@ def _render_chat_window(
 
     # Chat input
     pending_prompt = st.session_state.pop("rag_pending_query", None)
-    user_input = st.chat_input("Nhập câu hỏi của bạn về thị trường...") or pending_prompt
+    user_input = st.chat_input("Hỏi về giá thuê, số tin, chất lượng dữ liệu…", max_chars=2000) or pending_prompt
 
     if user_input:
         # User message
@@ -103,18 +116,25 @@ def _render_chat_window(
             _render_message({"role": "user", "content": user_input})
 
         # AI Assistant Response
-        with st.spinner("Đang truy xuất Data Mart và đối chiếu dữ liệu thật..."):
-            ans_data = ai_service.ask_rag_assistant(
-                query=user_input,
-                filtered_listings=active_listings,
-                gemini_api_key=gemini_api_key,
-                history=st.session_state["rag_messages"][:-1],
-                ui_context=ui_context,
-            )
+        with st.spinner("Đang đối chiếu dữ liệu…"):
+            try:
+                ans_data = ai_service.ask_rag_assistant(
+                    query=user_input,
+                    filtered_listings=active_listings,
+                    gemini_api_key=gemini_api_key,
+                    history=st.session_state["rag_messages"][:-1],
+                    ui_context=ui_context,
+                    gemini_model=st.session_state.get("global_gemini_model"),
+                )
+                if not isinstance(ans_data.get("answer"), str) or not ans_data["answer"].strip():
+                    raise ValueError("Empty chat response")
+            except Exception as exc:
+                logger.warning("chat request unavailable: %s", type(exc).__name__)
+                ans_data = {"answer": failure_reply("unexpected_error"), "context": None, "engine": None}
 
         st.session_state["rag_messages"].append({
             "role": "assistant", "content": ans_data["answer"],
-            "context": ans_data["context"], "engine": ans_data["engine"],
+            "context": ans_data.get("context"), "engine": ans_data.get("engine"),
         })
         st.rerun()
 
@@ -123,12 +143,12 @@ def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         if msg.get("engine"):
-            st.caption(f"Động cơ phân tích: `{msg['engine']}`")
+            st.caption(f"Nguồn trả lời: {msg['engine']}")
         ctx = msg.get("context")
         if not ctx:
             return
         if ctx.get("indexed_count"):
-            st.caption(f"Đã tìm trên {ctx['indexed_count']} tin thu thập · {ctx['retrieval_method']}")
+            st.caption(f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập")
         if ctx.get("applied_filters"):
             st.caption(f"Điều kiện đang áp dụng · {ctx['applied_filters']}")
         with st.expander("Xem số liệu và tin truy xuất", expanded=False):
@@ -148,11 +168,18 @@ def _render_message(msg: dict[str, Any]) -> None:
                         "Tiêu đề": row.get("title"),
                         "Khu vực": f"{row.get('ward')}, {row.get('district')}",
                         "Diện tích": f"{row.get('area_m2')} m²",
-                        "Giá thuê": format_vnd(float(row["rent_vnd_month"]))
-                            if row.get("rent_vnd_month") else "Chưa có dữ liệu",
+                        "Giá thuê": _reference_price(row.get("rent_vnd_month")),
                         "Trạng thái": row.get("record_status"),
                         "Nguồn": row.get("source_url"),
                     }
                     for row in ctx["representative_listings"]
                 ]
                 st.dataframe(rep_rows, width="stretch")
+
+
+def _reference_price(value: Any) -> str:
+    try:
+        price = float(value)
+        return format_vnd(price) if math.isfinite(price) and price > 0 else "Chưa có dữ liệu"
+    except (TypeError, ValueError):
+        return "Chưa có dữ liệu"

@@ -7,20 +7,10 @@ import os
 from pathlib import Path
 
 FRONTEND_DIR = Path(__file__).resolve().parent
-FIXTURES_DIR = FRONTEND_DIR / "fixtures"
 PROJECT_DATA_DIR = FRONTEND_DIR.parents[1] / "data"
 REFERENCE_DATA_DIR = PROJECT_DATA_DIR / "reference"
 
-SUPPORTED_UI_VERSION = "2.0.0-portal-bi-ai"
-DEFAULT_SAMPLE_LISTINGS_PATH = FIXTURES_DIR / "sample_listings.csv"
-DEFAULT_SAMPLE_RESULTS_PATH = FIXTURES_DIR / "sample_results.json"
 DEFAULT_REAL_LISTINGS_PATH = PROJECT_DATA_DIR / "listings.csv"
-DEFAULT_REAL_MANIFEST_PATH = PROJECT_DATA_DIR / "manifest.json"
-
-PROVIDER_MODE_LOCAL = "local"
-PROVIDER_MODE_SUPABASE = "supabase"
-PROVIDER_MODE_MOCK = "mock"
-PROVIDER_MODE_REAL = "real"
 
 # Apache Superset BI connection (TV2 defaults to localhost:8089)
 DEFAULT_SUPERSET_URL = os.environ.get("SUPERSET_URL", "http://localhost:8089")
@@ -31,6 +21,7 @@ DEFAULT_SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 # Gemini API configuration for AI Chatbot (TV3 module)
 DEFAULT_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+DEFAULT_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
 SUPERSET_DASHBOARDS: tuple[dict[str, str], ...] = (
     {
@@ -57,23 +48,6 @@ SUPERSET_DASHBOARDS: tuple[dict[str, str], ...] = (
 )
 
 DISTRICTS: tuple[str, ...] = ("Thanh Xuân", "Đống Đa", "Cầu Giấy")
-
-CAMPUSES: tuple[dict[str, object], ...] = (
-    {
-        "campus_id": "tlu_hanoi",
-        "school_name": "Trường Đại học Thủy lợi",
-        "campus_name": "Cơ sở chính Hà Nội",
-        "address_text": "175 Tây Sơn, phường Kim Liên, Hà Nội",
-        "district": "Đống Đa",
-    },
-    {
-        "campus_id": "utc_hanoi",
-        "school_name": "Trường Đại học Giao thông Vận tải",
-        "campus_name": "Cơ sở Hà Nội",
-        "address_text": "Số 3 Cầu Giấy, phường Láng, Hà Nội",
-        "district": "Cầu Giấy",
-    },
-)
 
 # Fallback room types
 DEFAULT_ROOM_TYPES: dict[str, str] = {
@@ -147,9 +121,6 @@ PRICE_BASIS_LABELS: dict[str, str] = {
 }
 
 DATA_SOURCES: tuple[str, ...] = ("phongtro123", "muaban", "mixstay")
-
-MAX_COMPARE_ITEMS = 4
-MIN_COMPARE_ITEMS = 2
 
 # Schema standard 36 columns for clean TV1 listings
 REQUIRED_LISTING_COLUMNS: tuple[str, ...] = (

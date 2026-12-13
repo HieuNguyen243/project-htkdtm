@@ -1,0 +1,16 @@
+{
+  "source": "muaban",
+  "status": "completed",
+  "pages_scanned": 15,
+  "details_fetched": 217,
+  "started_at": "2026-12-13T09:18:19.658705+00:00",
+  "counts": {
+    "accepted": 94,
+    "outside_publication_window": 0,
+    "unknown_publication_date": 0,
+    "parse_rejected": 123
+  },
+  "errors": [],
+  "finished_at": "2026-12-13T09:23:58.197492+00:00",
+  "accepted_unique": 94
+}

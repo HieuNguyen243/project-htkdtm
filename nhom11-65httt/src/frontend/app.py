@@ -1,90 +1,83 @@
-"""Rental market analysis portal."""
+"""Rental market reporting portal with one shared, real collection batch."""
 from __future__ import annotations
-
+from html import escape
 import streamlit as st
-
-from config import (
-    DATA_SOURCES, DEFAULT_GEMINI_API_KEY, DEFAULT_SUPERSET_URL,
-    DISTRICTS, PRICE_BASIS_LABELS, ROOM_TYPES,
-)
+from config import DEFAULT_GEMINI_API_KEY, DEFAULT_GEMINI_MODEL, DEFAULT_SUPERSET_URL
 from providers.ai_service import MarketAiService
-from providers.supabase_provider import SupabaseProvider
-from ui.ai_market_view import render_ai_market_view
+from ai.collection_batches import DEFAULT_ROOT, load_catalog, batch_directory, batch_context
+from providers.batch_provider import BatchProvider
 from ui.bi_view import render_bi_view
 from ui.data_explorer_view import render_data_explorer_view
 from ui.rag_chat_view import render_rag_chat_view
 from ui.theme import apply_theme
 
-st.set_page_config(page_title="Thị trường phòng trọ · Hà Nội", page_icon="🏘️", layout="wide")
+st.set_page_config(page_title="Observatory · Thị trường phòng trọ", page_icon="▥", layout="wide")
 
 
-@st.cache_resource(ttl=300)
-def get_supabase_provider() -> SupabaseProvider:
-    return SupabaseProvider()
-
-
-def reset_filters() -> None:
-    for name in ("district", "room_type", "basis", "source"):
-        st.session_state[f"global_filter_{name}"] = "Tất cả"
+def reset_batch_scope(batch_id):
+    if st.session_state.get("active_batch_id") == batch_id:
+        return
+    st.session_state["batch_auto_update"] = st.session_state.get("active_batch_id") is not None
+    for key in list(st.session_state):
+        if key.startswith(("rag_", "history_", "report_", "superset_")) and key != "superset_instance_counter":
+            del st.session_state[key]
+    st.session_state["active_batch_id"] = batch_id
 
 
 def main() -> None:
     apply_theme()
-    provider = get_supabase_provider()
-    all_listings = provider.get_listings_list()
+    try:
+        batches = load_catalog()
+    except (OSError, ValueError, KeyError):
+        st.error("Chưa có đợt dữ liệu thật đã kiểm tra. Chạy scripts/prepare_real_batches.py để khởi tạo dữ liệu.")
+        st.stop()
     with st.sidebar:
-        st.title("Phòng trọ Hà Nội")
-        st.caption("Phân tích giá chào thuê · Nhóm 11")
+        st.html('<div class="portal-brand"><span class="portal-brand-mark">▥</span><div>OBSERVATORY<small>RENTAL MARKET INTELLIGENCE</small></div></div>')
+        st.caption("CỔNG BÁO CÁO · NHÓM 11")
+        st.markdown("### Thị trường phòng trọ\nHà Nội · Đống Đa, Thanh Xuân, Cầu Giấy")
+        options = [b["id"] for b in batches]
+        if st.session_state.get("selected_batch_id") not in options:
+            st.session_state["selected_batch_id"] = options[0]
+        selected = st.selectbox("Đợt thu thập", options, key="selected_batch_id",
+                                format_func=lambda value: next(b["label"] for b in batches if b["id"] == value))
+        batch = next(b for b in batches if b["id"] == selected)
+        reset_batch_scope(selected)
+        try:
+            provider = BatchProvider(batch)
+        except (OSError, ValueError, KeyError):
+            st.error("Dữ liệu đợt này không vượt qua kiểm tra tính toàn vẹn. Chọn đợt khác hoặc kiểm tra manifest.")
+            st.stop()
+        rows = provider.get_listings_list()
+        scope = batch_context(batch)
+        scope["auto_update"] = st.session_state.get("batch_auto_update", False)
+        st.caption("Báo cáo, nhận định AI, chatbot và dữ liệu gốc cùng sử dụng đợt đang chọn.")
         st.divider()
-        st.subheader("Bộ lọc dữ liệu")
-        district = st.selectbox("Quận", ["Tất cả"] + list(DISTRICTS), key="global_filter_district")
-        room_type = st.selectbox("Loại phòng", ["Tất cả"] + list(ROOM_TYPES),
-            format_func=lambda k: ROOM_TYPES.get(k, k), key="global_filter_room_type")
-        basis = st.selectbox("Cơ sở giá", ["Tất cả", "room", "person"],
-            format_func=lambda k: PRICE_BASIS_LABELS.get(k, k), key="global_filter_basis")
-        source = st.selectbox("Nguồn tin", ["Tất cả"] + list(DATA_SOURCES), key="global_filter_source")
-        st.button("Đặt lại bộ lọc", on_click=reset_filters, width="stretch")
-        st.divider()
-        status = provider.get_status_summary()
-        st.caption("Nguồn đang dùng")
-        st.write("Supabase" if status["is_supabase"] else "Dữ liệu lưu cục bộ")
-        st.caption(f"{len(all_listings):,} tin trong bộ dữ liệu")
-        with st.expander("Kết nối dịch vụ"):
-            superset_url = st.text_input("Địa chỉ Superset", DEFAULT_SUPERSET_URL,
-                key="global_superset_url").strip().rstrip("/")
-            gemini_key = st.text_input("Gemini API Key", DEFAULT_GEMINI_API_KEY,
-                type="password", key="global_gemini_key").strip()
-            st.caption("Để trống khóa để dùng trả lời thống kê cục bộ.")
-        if st.button("Làm mới dữ liệu", width="stretch"):
-            get_supabase_provider.clear()
+        st.markdown("**Dữ liệu thật đã kiểm tra**")
+        st.caption(f"{batch['raw_count']:,} bản ghi gốc · {len(rows):,} tin chuẩn hóa")
+        if batch.get("publication_window"):
+            window = batch["publication_window"]
+            st.caption(f"Ngày đăng: {window['from'][:10]} → {window['through'][:10]}")
+        st.caption(batch["coverage_note"])
+        if st.button("Làm mới danh sách đợt", icon=":material/refresh:", width="stretch"):
             st.rerun()
-
-    filters = {"district": district, "room_type": room_type, "price_basis": basis, "source_name": source}
-    rows = [row for row in all_listings if all(value == "Tất cả" or row.get(key) == value for key, value in filters.items())]
-    scope = tuple(filters.values())
-    if st.session_state.get("active_scope") != scope:
-        for key in ("rag_summary", "inspect_listing_id"):
-            st.session_state.pop(key, None)
-        st.session_state["active_scope"] = scope
-
-    st.title("Thị trường phòng trọ")
-    st.caption("Hà Nội · Đống Đa, Thanh Xuân và Cầu Giấy")
-    selections = [ROOM_TYPES.get(v, PRICE_BASIS_LABELS.get(v, v)) for v in scope if v != "Tất cả"]
-    st.write(f"**{len(rows):,} tin đang chọn** / {len(all_listings):,} tin" + (" · " + " · ".join(selections) if selections else " · Toàn bộ dữ liệu"))
-    if not rows:
-        st.info("Chưa có tin phù hợp. Hãy nới điều kiện hoặc đặt lại bộ lọc ở thanh bên.")
-    ai_service = MarketAiService(rows)
-    if rows:
-        scoped_provider = SupabaseProvider.from_records(rows)
-        tab_bi, tab_ai, tab_data = st.tabs(["Tổng quan", "Phân tích AI", "Tra cứu tin"])
-        with tab_bi:
-            render_bi_view(scoped_provider, default_url=superset_url)
-        with tab_ai:
-            render_ai_market_view(ai_service)
-        with tab_data:
-            render_data_explorer_view(rows)
-
-    render_rag_chat_view(ai_service, rows, gemini_key, ui_context=filters)
+        st.divider()
+        st.caption("PHƯƠNG PHÁP")
+        st.caption("Thu thập tin đăng → Chuẩn hóa dữ liệu → Báo cáo thị trường → Nhận định AI")
+        with st.expander("Cấu hình dịch vụ", icon=":material/settings:"):
+            superset_url = st.text_input("Địa chỉ Superset", DEFAULT_SUPERSET_URL, key="global_superset_url").strip().rstrip("/")
+            gemini_key = st.text_input("Gemini API Key", DEFAULT_GEMINI_API_KEY, type="password", key="global_gemini_key").strip()
+            gemini_model = st.text_input("Mô hình Gemini", DEFAULT_GEMINI_MODEL, key="global_gemini_model").strip()
+            st.caption("Biến môi trường: SUPERSET_URL, GEMINI_API_KEY, GEMINI_MODEL. Đồng bộ Superset cần SUPERSET_USERNAME + SUPERSET_PASSWORD hoặc SUPERSET_ACCESS_TOKEN ở máy chủ.")
+    st.html('<div class="portal-eyebrow"><span></span> HÀ NỘI · MARKET OBSERVATORY</div><h1 class="portal-title">Thị trường phòng trọ</h1><p class="portal-subtitle">Theo dõi dữ liệu thu thập. Khai thác báo cáo. Hiểu thị trường qua số liệu.</p>')
+    st.html(f'<div class="portal-meta"><span>DỮ LIỆU THẬT</span><span>{escape(batch["label"])}</span><span>{len(rows):,} tin chuẩn hóa</span></div>')
+    reports, data = st.tabs(["Báo cáo & nhận định AI", "Dữ liệu thu thập"])
+    with reports:
+        render_bi_view(provider, default_url=superset_url, gemini_api_key=gemini_key,
+                       gemini_model=gemini_model, batch_scope=scope)
+    with data:
+        st.caption(f"Dữ liệu gốc của {batch['label']}. Đổi đợt bằng bộ chọn ở sidebar.")
+        render_data_explorer_view(batch_directory(DEFAULT_ROOT, batch) / "raw", batch_label=batch["label"])
+    render_rag_chat_view(MarketAiService(rows), rows, gemini_key, ui_context=scope)
 
 
 if __name__ == "__main__":

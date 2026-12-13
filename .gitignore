@@ -70,3 +70,6 @@ Thumbs.db
 *.rar
 *.7z
 .venv-*/
+
+# Downloaded source-page samples may include third-party browser API keys.
+/nhom11-65httt/data/batches/*/evidence/*.html

@@ -2,13 +2,19 @@
 import json
 import os
 import re
+import logging
+import socket
 import unicodedata
 import urllib.request
+from urllib.error import HTTPError, URLError
 import pandas as pd
 
 
 from .data_repository import DataRepository
 from .corpus_index import retrieve_crawl
+from .chat_policy import CHAT_SYSTEM_PROMPT, failure_reply, route_question
+
+logger = logging.getLogger(__name__)
 
 
 def safe_json(value):
@@ -77,6 +83,7 @@ def calculate_kpis(df):
     if df is None or df.empty:
         return {
             "sample_size": 0,
+            "valid_price_count": 0,
             "average_rent": None,
             "median_rent": None,
             "min_rent": None,
@@ -94,6 +101,7 @@ def calculate_kpis(df):
                 "by_district_under_3m": {},
             },
             "source_quality": {},
+            "quality_counts": {},
         }
 
     prices = pd.to_numeric(
@@ -103,8 +111,8 @@ def calculate_kpis(df):
         df["area_m2"], errors="coerce"
     )
 
-    valid_price = prices[prices > 0]
-    valid_area = areas[areas > 0]
+    valid_price = prices[(prices > 0) & (prices < float("inf"))]
+    valid_area = areas[(areas > 0) & (areas < float("inf"))]
     total_valid_price = int(len(valid_price))
 
     district_medians = {}
@@ -112,7 +120,7 @@ def calculate_kpis(df):
     if "district" in df.columns:
         for dist, group in df.groupby("district", dropna=False):
             g_prices = pd.to_numeric(group["rent_vnd_month"], errors="coerce")
-            g_valid = g_prices[g_prices > 0]
+            g_valid = g_prices[(g_prices > 0) & (g_prices < float("inf"))]
             if len(g_valid):
                 district_medians[str(dist)] = round(float(g_valid.median()), 0)
                 u3 = int((g_valid <= 3_000_000).sum())
@@ -151,6 +159,7 @@ def calculate_kpis(df):
 
     return {
         "sample_size": int(len(df)),
+        "valid_price_count": total_valid_price,
         "average_rent": round(float(valid_price.mean()), 0)
             if len(valid_price) else None,
         "median_rent": round(float(valid_price.median()), 0)
@@ -180,6 +189,17 @@ def calculate_kpis(df):
             "by_district_under_3m": district_under_3m,
         },
         "source_quality": source_quality,
+        "quality_counts": {
+            "missing_deposit_count": int((
+                pd.to_numeric(df.get("deposit_vnd", pd.Series(index=df.index, dtype=float)), errors="coerce").isna()
+                & pd.to_numeric(df.get("deposit_months", pd.Series(index=df.index, dtype=float)), errors="coerce").isna()
+            ).sum()) if {"deposit_vnd", "deposit_months"} & set(df.columns) else None,
+            "imprecise_location_count": int((
+                ~df["geo_confidence"].isin(["confirmed", "approximate"])
+                | pd.to_numeric(df["latitude"], errors="coerce").isna()
+                | pd.to_numeric(df["longitude"], errors="coerce").isna()
+            ).sum()) if {"geo_confidence", "latitude", "longitude"} <= set(df.columns) else None,
+        },
     }
 
 
@@ -324,109 +344,111 @@ def retrieve_listings(question, df, top_k=6):
     return results
 
 
-def _call_gemini_rest(key, model_name, prompt):
-    """Fallback gọi Gemini REST API bằng thư viện chuẩn khi chưa cài google-genai."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+def _call_gemini_rest(key, model_name, prompt, system_instruction=None):
+    """One bounded request; keys stay in headers and failures use stable codes."""
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": .2, "maxOutputTokens": 2048},
+    }
+    if system_instruction:
+        payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
     req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": key}, method="POST",
     )
-    with urllib.request.urlopen(req, timeout=10.0) as resp:
-        if resp.status == 200:
-            data = json.loads(resp.read().decode("utf-8"))
-            candidates = data.get("candidates", [])
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts", [])
-                if parts and parts[0].get("text"):
-                    return parts[0]["text"], None
-    return None, "empty_response"
+    with urllib.request.urlopen(req, timeout=12.0) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    candidates = data.get("candidates") or []
+    if not candidates:
+        return None, "blocked_response" if data.get("promptFeedback", {}).get("blockReason") else "empty_response"
+    candidate = candidates[0]
+    reason = candidate.get("finishReason")
+    if reason != "STOP":
+        return None, "empty_response" if reason in ("MAX_TOKENS", None) else "blocked_response"
+    answer = "".join(part.get("text", "") for part in candidate.get("content", {}).get("parts", [])
+                     if not part.get("thought")).strip()
+    return (answer, None) if answer and len(answer) <= 6000 else (None, "empty_response")
 
 
-def generate_with_gemini(prompt, api_key=None):
-    """Gọi Gemini (SDK hoặc REST fallback); trả None nếu không khả dụng."""
-
-    key = os.getenv("GEMINI_API_KEY") if api_key is None else api_key
-
+def generate_with_gemini(prompt, api_key=None, system_instruction=None, model_name=None):
+    """No SDK retries: service outages must not hold the chat UI indefinitely."""
+    key = (os.getenv("GEMINI_API_KEY", "") if api_key is None else api_key).strip()
     if not key:
         return None, "missing_api_key"
-
-    model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
+    model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", model_name):
+        return None, "model_unavailable"
     try:
-        from google import genai
-
-        client = genai.Client(api_key=key)
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-        )
-
-        if not response or not response.text:
-            return None, "empty_response"
-
-        return response.text, None
-
-    except ImportError:
-        try:
-            return _call_gemini_rest(key, model_name, prompt)
-        except Exception as exc:
-            return None, type(exc).__name__
-    except Exception as exc:
-        return None, type(exc).__name__
+        return _call_gemini_rest(key, model_name, prompt, system_instruction)
+    except HTTPError as exc:
+        return None, {400: "invalid_request", 401: "invalid_api_key", 403: "permission_denied",
+                      404: "model_unavailable", 429: "rate_limited"}.get(exc.code, "service_unavailable")
+    except (TimeoutError, socket.timeout):
+        return None, "timeout"
+    except URLError as exc:
+        return None, "timeout" if isinstance(exc.reason, (TimeoutError, socket.timeout)) else "network_error"
+    except OSError:
+        return None, "network_error"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None, "empty_response"
 
 
 def _build_rag_fallback_answer(question, kpis, slice_kpis, applied_filters, listings):
-    """Sinh câu trả lời fallback chính xác dựa trên số liệu thực của lát cắt & toàn tập."""
-    active_kpi = slice_kpis if applied_filters else kpis
-    n = active_kpi["sample_size"]
-    if n == 0:
-        return (
-            f"Không tìm thấy tin đăng nào phù hợp với điều kiện lọc trong dữ liệu hiện hành "
-            f"(tổng tập dữ liệu gốc: n = {kpis['sample_size']} tin)."
-        )
-
-    med = active_kpi.get("median_rent")
-    avg = active_kpi.get("average_rent")
-    min_r = active_kpi.get("min_rent")
-    max_r = active_kpi.get("max_rent")
-    med_area = active_kpi.get("median_area")
-    aff = active_kpi.get("affordability", {})
-
-    lines = [
-        f"**Kết quả truy xuất dữ liệu thật (Cỡ mẫu đối chiếu: n = {n} tin"
-        + (f", điều kiện lọc: `{applied_filters}`" if applied_filters else "")
-        + "):**"
-    ]
-    if med is not None:
-        lines.append(
-            f"- **Giá thuê trung vị:** `{med:,.0f} đ/tháng` | **Trung bình:** `{avg:,.0f} đ/tháng` "
-            f"| **Biên độ:** `{min_r:,.0f} – {max_r:,.0f} đ`"
-        )
-    if med_area is not None:
-        lines.append(f"- **Diện tích trung vị:** `{med_area:.1f} m²`")
-    if active_kpi.get("district_medians"):
-        dist_parts = [
-            f"{d}: `{v:,.0f} đ` ({active_kpi['district_counts'].get(d, 0)} tin)"
-            for d, v in active_kpi["district_medians"].items()
-        ]
-        lines.append("- **Mặt bằng theo quận:** " + " | ".join(dist_parts))
-    if aff:
-        lines.append(
-            f"- **Độ phủ ngân sách sinh viên (≤ 3 triệu):** `{aff.get('under_3m_count', 0)}/{n}` tin "
-            f"(`{aff.get('under_3m_pct', 0)}%`)."
-        )
-    if applied_filters.get("sources") and active_kpi.get("source_quality"):
-        src_parts = [
-            f"`{src}`: {meta['count']} tin (thiếu ngày đăng: {meta['missing_posted_date']}, nghi trùng: {meta['possible_duplicate']}, thiếu phí: {meta['missing_fees']})"
-            for src, meta in active_kpi["source_quality"].items()
-        ]
-        lines.append("- **Chất lượng nguồn tin:** " + "; ".join(src_parts))
-    lines.extend(_retrieved_reference_lines(listings))
-
-    return "\n".join(lines)
+    """Answer only the requested measurable statistic, without unrelated references."""
+    q = _strip_accents(question)
+    n = slice_kpis.get("sample_size", 0)
+    if not n:
+        return failure_reply("no_matches")
+    label = ", ".join(applied_filters.get("districts") or []) or "phạm vi đang hỏi"
+    valid = slice_kpis.get("valid_price_count", 0)
+    unit = "đồng/người/tháng" if slice_kpis.get("price_basis") == "person" else "đồng/phòng/tháng"
+    aff = slice_kpis.get("affordability", {})
+    if any(term in q for term in ("thieu phi", "thong tin phi", "thieu ngay dang")):
+        field = "missing_posted_date" if "ngay dang" in q else "missing_fees"
+        count = sum(meta[field] for meta in slice_kpis.get("source_quality", {}).values())
+        return f"Có {count}/{n} tin thiếu {'ngày đăng' if field == 'missing_posted_date' else 'thông tin phí'} trong phạm vi đang hỏi."
+    quality = slice_kpis.get("quality_counts", {})
+    requested_quality = []
+    for term, field, quality_label in (("tien coc", "missing_deposit_count", "thiếu thông tin tiền cọc"),
+                               ("toa do", "imprecise_location_count", "chưa xác định được tọa độ đủ chính xác")):
+        if term in q:
+            if quality.get(field) is None:
+                return None
+            count = quality[field]
+            requested_quality.append(f"{count}/{n} tin {quality_label} ({count/n*100:.1f}%)")
+    if requested_quality:
+        return "Trong phạm vi đang hỏi: " + "; ".join(requested_quality) + "."
+    if any(term in q for term in ("wifi", "ban cong", "dieu hoa", "an toan", "uy tin")):
+        return None
+    if any(term in q for term in ("ty le", "phan tram", "do phu", "dap ung")) and slice_kpis.get("requested_budget"):
+        budget = slice_kpis["requested_budget"]
+        if not budget["denominator"]:
+            return "Chưa có giá hợp lệ để tính tỷ lệ đáp ứng ngân sách. Bạn có thể đổi phạm vi dữ liệu."
+        return f"Có {budget['count']}/{budget['denominator']} tin có giá hợp lệ đáp ứng mức ≤ {budget['limit_vnd']:,.0f} {unit} ({budget['percent']}%) tại {label}."
+    if applied_filters.get("max_rent_vnd") or any(term in q for term in ("so tin", "bao nhieu tin", "so luong", "bao nhieu phong")):
+        return f"Có {n} tin đăng khớp điều kiện trong dữ liệu. Số tin không tương đương số phòng còn trống."
+    medians = slice_kpis.get("district_medians", {})
+    if any(term in q for term in ("chenh", "so sanh")) and len(medians) >= 2:
+        names = [d for d in applied_filters.get("districts", list(medians)) if d in medians][:2]
+        a, b = names
+        basis_text = "người" if slice_kpis.get("price_basis") == "person" else "phòng"
+        return (f"Giá thuê trung vị tại {a} là {medians[a]:,.0f} {unit}, tại {b} là {medians[b]:,.0f} {unit}; "
+                f"chênh {abs(medians[a]-medians[b]):,.0f} đồng. Phạm vi đối chiếu gồm {n} tin thuê theo {basis_text}.")
+    if "dien tich" in q:
+        area = slice_kpis.get("median_area")
+        return f"Diện tích trung vị tại {label} là {area:g} m² (phạm vi {n} tin)." if area is not None else "Chưa có diện tích hợp lệ để tính chỉ số này."
+    if any(term in q for term in ("gia", "trung vi", "trung binh")):
+        field, name = ("average_rent", "trung bình") if "trung binh" in q else ("median_rent", "trung vị")
+        if "thap nhat" in q:
+            field, name = "min_rent", "thấp nhất"
+        elif "cao nhat" in q:
+            field, name = "max_rent", "cao nhất"
+        value = slice_kpis.get(field)
+        if value is None:
+            return "Chưa có giá thuê hợp lệ để tính chỉ số này. Bạn có thể đổi khu vực hoặc nguồn dữ liệu."
+        return f"Giá chào thuê {name} tại {label} là {value:,.0f} {unit}, tính trên {valid} tin có giá hợp lệ."
+    return None
 
 
 def _retrieved_reference_lines(listings):
@@ -497,94 +519,137 @@ def _ai_fallback_answer(analysis, intent):
     return "\n".join(lines)
 
 
-def ask_rag_assistant(question, api_key=None, repository=None, filtered_df=None,
-                      history=None, analysis_provider=None, ui_context=None):
-    """Search the complete crawl and compute KPIs on the full clean release."""
-    if repository is not None:
-        df = repository.load_listings()
-    else:
-        df = DataRepository().load_listings()
-    if not df.empty and "price_basis" in df:
-        rooms = df[df["price_basis"].astype(str).str.lower() == "room"]
-        df = rooms if not rooms.empty else df
-    prompt_history, inherited, intent = _conversation_context(question, history)
-    slice_df, filters = _filter_df_for_query(question, df, inherited)
-    crawl = retrieve_crawl(question, top_k=6)
-    kpis = calculate_kpis(slice_df)
+def _chat_result(**overrides):
+    empty = calculate_kpis(pd.DataFrame())
     result = {
-        "sample_size": kpis["sample_size"], "kpis": kpis,
-        "overall_kpis": calculate_kpis(df), "applied_filters": filters,
-        "intent": intent, "sources": crawl["results"], "ai_analysis": {},
-        "indexed_count": crawl["indexed_count"], "retrieval_method": crawl["retrieval_method"],
+        "sample_size": 0, "kpis": empty, "overall_kpis": empty, "applied_filters": {},
+        "intent": "statistics", "sources": [], "ai_analysis": {}, "indexed_count": 0,
+        "retrieval_method": "unavailable",
     }
+    result.update(overrides)
+    return result
+
+
+def _safe_crawl(question, scoped_records=None):
+    try:
+        if scoped_records is not None:
+            df = _to_dataframe(scoped_records)
+            requested_id = re.search(r"\b[a-z][\w-]*:[\w-]+\b", question, re.IGNORECASE)
+            if requested_id:
+                matches = df[df["listing_id"].str.lower() == requested_id.group(0).lower()]
+                found = matches.to_dict("records")
+            else:
+                found = retrieve_listings(question, df)
+            return {"results": found, "indexed_count": len(df), "retrieval_method": "selected collection batch"}
+        result = retrieve_crawl(question, top_k=6)
+        if not isinstance(result, dict) or not isinstance(result.get("results"), list):
+            raise ValueError("Invalid retrieval response")
+        return result
+    except Exception as exc:
+        logger.warning("chat retrieval unavailable: %s", type(exc).__name__)
+        return {"results": [], "indexed_count": 0, "retrieval_method": "unavailable", "status": "unavailable"}
+
+
+def ask_rag_assistant(question, api_key=None, repository=None, filtered_df=None,
+                      history=None, analysis_provider=None, ui_context=None, model_name=None):
+    """Return concise, grounded answers; infrastructure failures never become invented statistics."""
+    is_demo = (ui_context or {}).get("data_origin") == "synthetic"
+    is_scoped = is_demo or bool((ui_context or {}).get("batch_id"))
+    route = route_question(question, history)
+    if route:
+        answer = ("Xin chào! Bạn có thể hỏi về giá thuê, số tin hoặc chất lượng dữ liệu phòng trọ tại Cầu Giấy, Đống Đa và Thanh Xuân."
+                  if route == "greeting" else failure_reply(route))
+        if is_demo and route == "insufficient_history":
+            answer = "Đang dùng dữ liệu mô phỏng. Bạn có thể xem so sánh các kỳ ở phần nhận định; số liệu đó không thể dùng để dự báo thị trường thực."
+        return _chat_result(status="success" if route == "greeting" else "unsupported",
+                            provider="local_policy", answer=answer, fallback_reason=route)
+    question = question.strip()
     requested_id = re.search(r"\b[a-z][\w-]*:[\w-]+\b", question, re.IGNORECASE)
     if requested_id:
         requested_id = requested_id.group(0)
-        listing = next((item for item in crawl["results"]
-                        if item["listing_id"].lower() == requested_id.lower()), None)
-        result.update(intent="listing", sample_size=0,
-                      kpis=calculate_kpis(pd.DataFrame()),
-                      sources=[listing] if listing else [])
+        crawl = _safe_crawl(question, filtered_df if is_scoped else None)
+        result = _chat_result(intent="listing", indexed_count=crawl["indexed_count"], retrieval_method=crawl["retrieval_method"])
+        if crawl.get("status") == "unavailable":
+            return dict(result, status="unavailable", provider="local_policy", answer=failure_reply("retrieval_unavailable"), fallback_reason="retrieval_unavailable")
+        listing = next((item for item in crawl["results"] if item.get("listing_id", "").lower() == requested_id.lower()), None)
         if listing is None:
-            return dict(result, status="empty", provider="local_corpus",
-                        answer=f"Không tìm thấy mã tin `{requested_id}` trong {crawl['indexed_count']} bản ghi đã lập chỉ mục.")
+            return dict(result, status="empty", provider="local_corpus", answer=failure_reply("unknown_listing"), fallback_reason="unknown_listing")
         price = pd.to_numeric(listing.get("rent_vnd_month"), errors="coerce")
-        price_text = f"{price:,.0f} đồng/tháng" if pd.notna(price) and price > 0 else "chưa có giá xác thực"
-        status = listing.get("listing_status") or listing.get("record_status") or "không rõ"
-        details = listing.get("description_excerpt") or "Không có mô tả chi tiết."
-        return dict(result, status="success", provider="local_corpus", answer=(
-            f"**{listing.get('title') or requested_id}** (`{requested_id}`)\n\n"
-            f"- Khu vực: {listing.get('district') or 'chưa rõ'}; giá đăng: {price_text}.\n"
-            f"- Trạng thái: `{status}`. Tin lịch sử, trùng hoặc bị loại chỉ dùng tham khảo.\n"
-            f"- Mô tả: {details}\n"
-            f"- Nguồn: {listing.get('source_url') or 'không có URL nguồn'}"
-        ))
+        price_text = f"{price:,.0f} đồng/tháng" if pd.notna(price) and 0 < price < float("inf") else "chưa rõ giá"
+        answer = (f"Tin \x60{requested_id}\x60 tại {listing.get('district') or 'khu vực chưa rõ'} có giá đăng {price_text}. "
+                  f"Trạng thái dữ liệu: {listing.get('record_status') or 'chưa rõ'}; xem chi tiết và liên kết gốc trong phần dẫn chứng.")
+        return dict(result, status="success", provider="local_corpus", answer=answer, sources=[listing])
+    try:
+        df = (_to_dataframe(filtered_df) if filtered_df is not None else
+              repository.load_listings() if repository is not None else DataRepository().load_listings())
+        if df.empty:
+            return _chat_result(status="empty", provider="local_statistics", answer=failure_reply("no_matches"), fallback_reason="no_matches")
+        if not {"rent_vnd_month", "area_m2", "price_basis"} <= set(df.columns):
+            raise ValueError("Missing statistics columns")
+        basis = "person" if "theo nguoi" in _strip_accents(question) else "room"
+        df = df[df["price_basis"].astype(str).str.lower() == basis].copy()
+        prompt_history, inherited, intent = _conversation_context(question, history)
+        slice_df, filters = _filter_df_for_query(question, df, inherited)
+        kpis = calculate_kpis(slice_df)
+        kpis["price_basis"] = basis
+        # Budget coverage questions need the denominator BEFORE the price cutoff.
+        if any(term in _strip_accents(question) for term in ("ty le", "phan tram", "do phu", "dap ung")) and filters.get("max_rent_vnd"):
+            threshold = filters["max_rent_vnd"]
+            filters.pop("max_rent_vnd")
+            slice_df, filters = _filter_df_for_query("", df, filters)
+            kpis = calculate_kpis(slice_df)
+            prices = pd.to_numeric(slice_df["rent_vnd_month"], errors="coerce")
+            prices = prices[(prices > 0) & (prices < float("inf"))]
+            count = int((prices <= threshold).sum())
+            kpis["requested_budget"] = {"limit_vnd": threshold, "count": count, "denominator": len(prices),
+                                       "percent": round(count/len(prices)*100, 1) if len(prices) else None}
+            kpis["price_basis"] = basis
+        result = _chat_result(sample_size=kpis["sample_size"], kpis=kpis, overall_kpis=calculate_kpis(df),
+                              applied_filters=filters, intent=intent)
+    except (OSError, ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
+        logger.warning("chat data unavailable: %s", type(exc).__name__)
+        return _chat_result(status="unavailable", provider="local_policy", answer=failure_reply("data_unavailable"), fallback_reason="data_unavailable")
     if slice_df.empty:
-        return dict(result, status="empty", provider="local_statistics",
-                    answer="\n".join([
-                        "Không tìm thấy tin sạch đủ điều kiện thống kê theo câu hỏi. Các tin tham khảo dưới đây không được xác nhận là thỏa mọi điều kiện, đặc biệt là mức giá.",
-                        *_retrieved_reference_lines(crawl["results"]),
-                    ]))
-
-    listings = crawl["results"]
+        return dict(result, status="empty", provider="local_statistics", answer=failure_reply("no_matches"), fallback_reason="no_matches")
+    crawl = _safe_crawl(question, slice_df if is_scoped else None)
+    result.update(sources=crawl["results"], indexed_count=crawl["indexed_count"], retrieval_method=crawl["retrieval_method"])
     analysis = {}
     if intent != "statistics":
-        analysis = analysis_provider(slice_df.to_dict("records")) if analysis_provider else {
-            "status": "unavailable", "reason": "Chưa kết nối kết quả mô hình AI."
+        try:
+            analysis = analysis_provider(slice_df.to_dict("records")) if analysis_provider else {"status": "unavailable"}
+        except Exception as exc:
+            logger.warning("chat analysis unavailable: %s", type(exc).__name__)
+            analysis = {"status": "unavailable"}
+        if (not isinstance(analysis, dict) or analysis.get("status") not in {"ready", "precomputed"}
+                or not analysis.get("price_model")):
+            return dict(result, status="unavailable", provider="local_policy", answer=failure_reply("analysis_unavailable"), fallback_reason="analysis_unavailable")
+        sufficient = {
+            "features": bool(analysis["price_model"].get("feature_importance")),
+            "clusters": bool(analysis.get("clustering", {}).get("segments")),
+            "anomalies": {"bargain_count", "overpriced_count"} <= set(analysis.get("anomalies", {})),
+            "model": {"MAE", "RMSE", "R2"} <= set(analysis["price_model"].get("random_forest", {})),
         }
-    result.update(sources=listings, ai_analysis=analysis)
-    context = {
-        "applied_query_filters": filters, "slice_kpis": kpis,
-        "retrieved_listings": listings, "ai_analysis": analysis,
-        "retrieval_method": crawl["retrieval_method"],
-        "indexed_record_count": crawl["indexed_count"],
-        "ui_context": ui_context or {},
-    }
-    prompt = f"""
-Bạn là trợ lý phân tích thị trường phòng trọ, trả lời bằng tiếng Việt.
-Dùng lịch sử để hiểu câu hỏi tiếp nối. Số liệu và phạm vi hiện tại trong JSON
-là căn cứ cho câu trả lời. Lịch sử là nội dung tham khảo, có thể đã đổi điều kiện.
-Chỉ sử dụng số liệu, mã tin và kết quả AI trong dữ liệu được cung cấp.
-Chỉ số toàn bộ tin cào dùng để tìm dẫn chứng. KPI chỉ tính trên tin sạch đủ điều kiện.
-Tin historical, bị loại hoặc nghi trùng chỉ để tham khảo, không đưa vào thống kê.
-Ưu tiên trả lời câu hỏi hiện tại. Bộ lọc giao diện là ngữ cảnh tham khảo, không giới hạn truy xuất.
-Nêu cỡ mẫu. Phân biệt giá trung bình với trung vị và giá chào với giá giao dịch.
-Khi ai_analysis chưa khả dụng, nói rõ giới hạn. Độ quan trọng đặc trưng
-chưa chứng minh quan hệ nhân quả. Tin giá thấp cần kiểm chứng thực tế.
-Không suy luận xu hướng theo thời gian từ một đợt dữ liệu.
-Lịch sử hội thoại:
-{json.dumps(prompt_history, ensure_ascii=False)}
-Câu hỏi hiện tại:
-{question}
-Dữ liệu hiện tại:
-{json.dumps(context, ensure_ascii=False, default=str)}
-"""
-    answer, error = generate_with_gemini(prompt, api_key)
+        if not sufficient.get(intent):
+            return dict(result, status="unavailable", provider="local_policy", answer=failure_reply("analysis_unavailable"), fallback_reason="analysis_unavailable")
+    result["ai_analysis"] = analysis
+    context = {"applied_query_filters": filters, "slice_kpis": kpis, "retrieved_listings": crawl["results"],
+               "ai_analysis": analysis, "retrieval_status": crawl.get("status", "ready"), "ui_context": ui_context or {}}
+    prompt = json.dumps({"history": prompt_history, "question": question, "current_data": context}, ensure_ascii=False, default=str)
+    answer, error = generate_with_gemini(prompt, api_key, system_instruction=CHAT_SYSTEM_PROMPT, model_name=model_name)
     if answer:
         return dict(result, status="success", provider="Gemini", answer=answer)
     fallback = (_ai_fallback_answer(analysis, intent) if intent != "statistics" else
-                _build_rag_fallback_answer(question, kpis, kpis, filters, listings))
-    return dict(result, status="fallback", provider="local_tfidf", answer=fallback, fallback_reason=error)
+                _build_rag_fallback_answer(question, kpis, kpis, filters, crawl["results"]))
+    if fallback:
+        notice = {
+            "missing_api_key": "Tôi đang trả lời từ số liệu cục bộ.",
+            "timeout": "Dịch vụ AI đang phản hồi chậm.",
+            "rate_limited": "Dịch vụ AI đang giới hạn lượt hỏi.",
+        }.get(error, "Kết nối AI chưa sẵn sàng; tôi dùng số liệu có sẵn.")
+        if is_demo:
+            notice = "Trong kịch bản mô phỏng:"
+        return dict(result, status="fallback", provider="local_statistics", answer=f"{notice} {fallback}", fallback_reason=error)
+    return dict(result, status="unavailable", provider="local_policy", answer=failure_reply(error), fallback_reason=error)
 
 
 def summarize_slice(filtered_df, kpi_dict=None, api_key=None):
@@ -601,8 +666,10 @@ def summarize_slice(filtered_df, kpi_dict=None, api_key=None):
 
     computed_kpis = kpi_dict if kpi_dict is not None else calculate_kpis(df)
 
+    demo_notice = "Đây là dữ liệu MÔ PHỎNG; phải ghi rõ trong từng nhận định, không coi là thị trường thực." if "data_origin" in df and (df["data_origin"] == "synthetic").all() else ""
     prompt = f"""
 Bạn là chuyên gia phân tích thị trường phòng trọ.
+{demo_notice}
 
 Hãy viết 3-5 gạch đầu dòng nhận định thị trường bằng tiếng Việt.
 Chỉ sử dụng số liệu trong KPI được cung cấp.
@@ -632,7 +699,7 @@ Số bản ghi trong tập dữ liệu: {len(df)}
     u3p = aff.get("under_3m_pct", 0.0)
 
     summary = [
-        f"Tập dữ liệu đang phân tích gồm **{len(df)}** tin đăng.",
+        f"Tập dữ liệu {'MÔ PHỎNG ' if demo_notice else ''}đang phân tích gồm **{len(df)}** tin đăng.",
         (
             f"Giá thuê trung vị đạt **{med_rent:,.0f} VNĐ/tháng** "
             f"(trung bình **{computed_kpis.get('average_rent', 0):,.0f} VNĐ/tháng**)."

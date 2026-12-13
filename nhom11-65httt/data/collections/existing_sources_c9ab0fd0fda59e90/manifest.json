@@ -1,0 +1,23 @@
+{
+  "archive_type": "existing_source_exports",
+  "archived_at": "2026-12-13T08:30:28.094582+00:00",
+  "note": "Archive time is not a collection run; original collected_at values are preserved.",
+  "files": {
+    "raw/mixstay_rooms.csv": {
+      "sha256": "8f4822f292f3b20f21f6f8c84e2f32b9586dc49d94b629b90780890e190a2153",
+      "row_count": 56
+    },
+    "raw/muaban_rooms.csv": {
+      "sha256": "ed98641167e10d5f38f77f2e622349214983efdf27b3ac1d2ea9ba63d2a0cebb",
+      "row_count": 75
+    },
+    "raw/phongtro123_rooms.csv": {
+      "sha256": "a5c3ff5915b8dc57df87bfda9e3e07ae4e67a08343d7fd9b6baf24dd3b649d2c",
+      "row_count": 558
+    },
+    "raw/thuephongtro_rooms_historical.csv": {
+      "sha256": "b2b74004e9a5d83e1c947c34e48b75c110b717da6672db19544a420db3912819",
+      "row_count": 9
+    }
+  }
+}

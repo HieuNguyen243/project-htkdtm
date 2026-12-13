@@ -1,0 +1,73 @@
+{
+  "batch_id": "batch_202612_02_real",
+  "schema_version": "1.0.0-draft.1",
+  "dataset_version": "batch_202612_02_real",
+  "released_at": "2026-12-13T16:25:28.527188+07:00",
+  "export_mode": "full",
+  "input_run_ids": [
+    "run_20261213T092528Z"
+  ],
+  "data_origin": "real",
+  "scope": {
+    "districts": [
+      "Thanh Xuân",
+      "Đống Đa",
+      "Cầu Giấy"
+    ],
+    "property_scope": "room_rental_only"
+  },
+  "source_rights_status": "internal_technical_sample_pending_written_sharing_approval",
+  "representative_rule": "accepted -> latest collected_at -> highest completeness -> ascending listing_id",
+  "counts": {
+    "raw_input": 111,
+    "rejected": 0,
+    "needs_review": 0,
+    "listings_all": 111,
+    "confirmed_duplicates_removed": 1,
+    "suspected_duplicates_flagged": 10,
+    "published_listings": 110,
+    "by_district": {
+      "Đống Đa": 32,
+      "Thanh Xuân": 45,
+      "Cầu Giấy": 33
+    },
+    "by_source": {
+      "muaban": 93,
+      "phongtro123": 17
+    },
+    "by_price_basis": {
+      "room": 106,
+      "person": 4
+    }
+  },
+  "files": {
+    "listings.csv": {
+      "sha256": "08a21a1dae67b568193c2f8e4028195d2cdce5ee529e4a6a88289a380d0a7e4b",
+      "row_count": 110
+    },
+    "listings_all.csv": {
+      "sha256": "103cc7f9d6cbfd3d356761f463ce1cbeed427d3b1f1843fa3c262acedd8ffbc8",
+      "row_count": 111
+    },
+    "records_to_review.csv": {
+      "sha256": "4c1a9bf20aa1bd0a8f3ce27001ea10bc216098402e67e612d04d2599820001dd",
+      "row_count": 0
+    }
+  },
+  "collection": {
+    "publication_window": {
+      "from": "2026-12-01T00:00:00+07:00",
+      "through": "2026-12-13T16:18:19.656708+07:00"
+    },
+    "coverage_note": "Tin có ngày đăng xác thực từ 01–13/12/2026 trong các trang đã quét; có giới hạn phân trang, không phải toàn bộ thị trường. MixStay không cung cấp ngày đăng xác thực nên được lưu riêng."
+  },
+  "normalization_corrections": [],
+  "raw_files": {
+    "raw/muaban_rooms.csv": {
+      "sha256": "f52623669c9d3f4672748be57548de0c970d6299b5deb56b85a83e6ba6ace12d"
+    },
+    "raw/phongtro123_rooms.csv": {
+      "sha256": "a3438d9bc14101ffb06307d454308c460eb4e11d5135c16671a52c3d211fbe85"
+    }
+  }
+}

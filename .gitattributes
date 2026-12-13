@@ -1,0 +1,2 @@
+# Batch manifests hash CSV bytes; keep them identical across Windows and Linux.
+nhom11-65httt/data/**/*.csv -text

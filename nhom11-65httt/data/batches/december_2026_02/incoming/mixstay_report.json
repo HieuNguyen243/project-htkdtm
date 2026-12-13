@@ -1,0 +1,16 @@
+{
+  "source": "mixstay",
+  "status": "completed",
+  "pages_scanned": 3,
+  "details_fetched": 56,
+  "started_at": "2026-12-13T09:18:19.658705+00:00",
+  "counts": {
+    "accepted": 0,
+    "outside_publication_window": 0,
+    "unknown_publication_date": 56,
+    "parse_rejected": 0
+  },
+  "errors": [],
+  "finished_at": "2026-12-13T09:19:53.130405+00:00",
+  "accepted_unique": 0
+}

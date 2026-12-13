@@ -1,0 +1,16 @@
+{
+  "source": "phongtro123",
+  "status": "completed",
+  "pages_scanned": 9,
+  "details_fetched": 179,
+  "started_at": "2026-12-13T09:18:19.657706+00:00",
+  "counts": {
+    "accepted": 17,
+    "outside_publication_window": 149,
+    "unknown_publication_date": 0,
+    "parse_rejected": 13
+  },
+  "errors": [],
+  "finished_at": "2026-12-13T09:23:28.006129+00:00",
+  "accepted_unique": 17
+}
