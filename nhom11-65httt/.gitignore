@@ -1,0 +1,15 @@
+
+# Local Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Local configuration
+.env
+.env.local
+.env.cloud
+.env.cloud.admin
+
+# Python test cache
+.pytest_cache/

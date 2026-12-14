@@ -57,7 +57,7 @@ SELECT
 
     END AS price_range
 
-FROM analytics.vw_listing_current;
+FROM analytics.vw_listing_by_batch;
 
 
 COMMENT ON VIEW analytics.vw_market_price IS

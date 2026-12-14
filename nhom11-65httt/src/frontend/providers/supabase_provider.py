@@ -1,4 +1,4 @@
-"""Supabase Data Mart provider (REST API + optional PostgreSQL Reader) with transparent local CSV fallback."""
+"""Supabase Data Mart provider (REST API + optional PostgreSQL Reader)."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def _to_int(value: Any) -> int | None:
 
 
 class SupabaseProvider:
-    """Connects to TV2 Supabase Data Mart views (REST or PG Reader) or falls back to local listings.csv."""
+    """Connects to TV2 Supabase Data Mart views (REST or PG Reader)."""
 
     def __init__(
         self,
@@ -201,7 +201,7 @@ class SupabaseProvider:
         return normalized
 
     def get_listings_dict(self) -> dict[str, dict[str, Any]]:
-        """Return dict of listings keyed by listing_id (Supabase mart_listings or local fallback)."""
+        """Return dict of listings keyed by listing_id (Supabase only)."""
         if self._cached_listings is not None:
             return self._cached_listings
 
@@ -216,16 +216,56 @@ class SupabaseProvider:
             self._cached_listings = listings
             return self._cached_listings
 
-        try:
-            raw_csv = load_listings_csv(self.local_csv_path)
-            self._cached_listings = {
-                lid: self._normalize_listing_row(row)
-                for lid, row in raw_csv.items()
-            }
-        except Exception:
-            self._cached_listings = {}
-
+        self._cached_listings = {}
         return self._cached_listings
+
+    def get_available_batches(self) -> list[dict[str, Any]]:
+        """List published real batches from Supabase, newest first."""
+        rows = self._fetch_supabase_table("vw_available_batches")
+        if rows is None:
+            return []
+        return sorted(
+            rows,
+            key=lambda row: (row.get("batch_no") is None, row.get("batch_no") or 0),
+            reverse=True,
+        )
+
+    def get_listings_for_batch(self, batch_id: str) -> list[dict[str, Any]]:
+        """Load clean representative listings for exactly one published batch."""
+        if not isinstance(batch_id, str) or not batch_id.strip():
+            raise ValueError("batch_id is required")
+        try:
+            if str(BI_BACKEND_DIR) not in sys.path:
+                sys.path.insert(0, str(BI_BACKEND_DIR))
+            from cloud_database import fetch_batch_listings  # type: ignore[import-not-found]
+            rows = fetch_batch_listings(batch_id)
+            if isinstance(rows, list):
+                return [self._normalize_listing_row(row) for row in rows]
+        except Exception:
+            return []
+
+        if not (self.supabase_url and self.supabase_anon_key):
+            return []
+        query = urllib.parse.urlencode({
+            "select": "*",
+            "batch_id": f"eq.{batch_id}",
+        })
+        try:
+            req = urllib.request.Request(
+                f"{self.supabase_url}/rest/v1/vw_listing_by_batch?{query}",
+                headers={
+                    "apikey": self.supabase_anon_key,
+                    "Authorization": f"Bearer {self.supabase_anon_key}",
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as response:
+                rows = json.loads(response.read().decode("utf-8"))
+            if isinstance(rows, list):
+                return [self._normalize_listing_row(row) for row in rows]
+        except Exception:
+            return []
+        return []
 
     def get_listings_list(self) -> list[dict[str, Any]]:
         """Return list of listings dicts."""
@@ -237,7 +277,7 @@ class SupabaseProvider:
         source_labels = {
             "supabase_rest": "Supabase Data Mart REST API (TV2)",
             "supabase_pg": "Supabase PostgreSQL Reader (TV2)",
-            "local_csv": "Local Clean Dataset TV1 (listings.csv)",
+            "local_csv": "Chưa kết nối cơ sở dữ liệu",
         }
         return {
             "source": source_labels.get(self._connection_mode, source_labels["local_csv"]),

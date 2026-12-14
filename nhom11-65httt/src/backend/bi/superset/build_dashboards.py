@@ -18,7 +18,20 @@ def spec(name,ds,typ,metrics=(),x=None,cols=(),extra=(),fmt=',.0f'):
     return dict(name=name,ds=ds,typ=typ,metrics=[metric(s,l) for s,l in metrics],x=x,cols=list(cols),extra=list(extra),fmt=fmt)
 def k(name,ds,sql,fmt=',.0f'): return spec(name,ds,'big_number_total',[(sql,name.split(' – ',1)[-1])],fmt=fmt)
 def rate(n): return f'1.0 * SUM(affordable_{n}m) / NULLIF(SUM(valid_price),0)'
+def display_text(value):
+    return str(value).encode('ascii', errors='backslashreplace').decode('ascii')
 P='vw_market_price'; A='vw_affordability'; Q='vw_listing_quality'; B='vw_import_batch_quality'
+LEGACY_DATASETS = {'P': P, 'A': A, 'Q': Q, 'B': B}
+BATCH_DATASETS = {
+    'P': 'vw_batch_market_price',
+    'A': 'vw_batch_affordability',
+    'Q': 'vw_batch_listing_quality',
+    'B': B,
+}
+
+def dashboard_dataset_names(batch_history=False):
+    return BATCH_DATASETS if batch_history else LEGACY_DATASETS
+
 D1=[k('D1.01 – Tổng tin thuê theo phòng',P,COUNT),k('D1.02 – Tin có giá hợp lệ',P,'SUM(valid_price)'),k('D1.03 – Giá thuê phòng trung vị',P,MED),k('D1.04 – Phân vị giá 25% (P25)',P,'PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.05 – Phân vị giá 75% (P75)',P,'PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY rent_vnd_month)'),k('D1.06 – Giá/m² trung vị',P,'PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)'),spec('D1.07 – Giá theo quận',P,'echarts_timeseries_bar',[(MED,'Giá trung vị'),('SUM(valid_price)','Số mẫu')],x='district',extra=[filt('valid_price',[1])]),spec('D1.08 – Phân bố giá',P,'echarts_timeseries_bar',[(COUNT,'Số tin')],x='price_range',extra=[filt('valid_price',[1])]),spec('D1.09 – Giá/m² theo quận',P,'echarts_timeseries_bar',[('PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY rent_per_m2)','Giá/m² trung vị')],x='district'),spec('D1.10 – Danh sách phòng',P,'table',cols=['listing_id','district','room_type','rent_vnd_month','area_m2','rent_per_m2','source_name'])]
 # Keep unlike units off the same axis; sample counts are available in the table.
 D1[6]['metrics']=D1[6]['metrics'][:1]
@@ -50,7 +63,8 @@ class API:
 
 def form(c,ds):
     filters=[filt('data_origin',[ORIGIN])]+c['extra']
-    if c['ds'] in [P,A]: filters.append(filt('price_basis',['room']))
+    if c['ds'] in {P, A, BATCH_DATASETS['P'], BATCH_DATASETS['A']}:
+        filters.append(filt('price_basis', ['room']))
     f=dict(datasource=f'{ds}__table',viz_type=c['typ'],adhoc_filters=filters,time_range='No filter',row_limit=1000,color_scheme='supersetColors',number_format=c['fmt'],y_axis_format=c['fmt'],show_legend=True,show_value=True)
     if c['typ']=='big_number_total': f.update(metric=c['metrics'][0],y_axis_format=c['fmt'],subheader='')
     elif c['typ']=='table': f.update(query_mode='raw',all_columns=c['cols'],order_by_cols=[],page_length=15,include_search=True)
@@ -70,7 +84,7 @@ def layout(rows,charts,title):
 
 def main():
     global DB, ORIGIN
-    ap=argparse.ArgumentParser(); ap.add_argument('--url',default='http://localhost:8088'); ap.add_argument('--user',default='admin'); ap.add_argument('--export',action='store_true'); ap.add_argument('--bootstrap',action='store_true',help='Create missing database connection and datasets'); ap.add_argument(
+    ap=argparse.ArgumentParser(); ap.add_argument('--url',default='http://localhost:8088'); ap.add_argument('--user',default='admin'); ap.add_argument('--export',action='store_true'); ap.add_argument('--bootstrap',action='store_true',help='Create missing database connection and datasets'); ap.add_argument('--batch-history',action='store_true',help='Use published datasets scoped by batch_id'); ap.add_argument(
         '--mode',
         choices=['local', 'cloud'],
         default='local'
@@ -87,6 +101,17 @@ def main():
     print('Mode:', args.mode)
     print('Database:', DB)
     print('Data origin:', ORIGIN)
+    if args.batch_history:
+        dataset_names = dashboard_dataset_names(batch_history=True)
+        for charts in (D1, D2, D3):
+            for chart in charts:
+                for key in ('P', 'A', 'Q'):
+                    if chart['ds'] == LEGACY_DATASETS[key]:
+                        chart['ds'] = dataset_names[key]
+        print('Dataset mode: published batch history')
+    else:
+        dataset_names = dashboard_dataset_names()
+        print('Dataset mode: legacy views')
     api=API(args.url,args.user,os.getenv('SUPERSET_PASSWORD') or getpass.getpass('Superset password: '))
     dbs=[d for d in api.all('/database/') if d['database_name']==DB]
     if not dbs and args.bootstrap:
@@ -137,7 +162,7 @@ def main():
         db=d.get('database') or {}; dbname=db.get('database_name') if isinstance(db,dict) else None
         if d.get('schema')=='analytics' and (dbname==DB or (isinstance(db,dict) and db.get('id')==dbid)):
             datasets[d['table_name']]=d['id']
-    required={P,A,Q,B,'vw_listing_current'}
+    required=set(dataset_names.values())
     if args.bootstrap:
         for table in sorted(required-datasets.keys()):
             datasets[table]=api.call('POST','/dataset/',json={'database':dbid,'schema':'analytics','table_name':table})['id']
@@ -174,7 +199,7 @@ def main():
                 ]
             if len(matches)>1: raise RuntimeError('Duplicate chart: '+name)
             cid=api.upsert('/chart/',matches[0] if matches else None,dict(slice_name=name,viz_type=c['typ'],datasource_id=ds,datasource_type='table',params=json.dumps(form(c,ds),ensure_ascii=False),dashboards=[did]))
-            detail=api.call('GET',f'/chart/{cid}')['result']; charts.append((cid,name,detail.get('uuid',''),c['typ'])); print('Chart',cid,name,flush=True)
+            detail=api.call('GET',f'/chart/{cid}')['result']; charts.append((cid,name,detail.get('uuid',''),c['typ'])); print('Chart',cid,display_text(name),flush=True)
         native=[]
         for col,label in [('district','Khu vực'),('source_name','Nguồn'),('room_type','Loại phòng')]:
             ds=datasets[defs[0]['ds']]; excluded=[charts[i][0] for i,c in enumerate(defs) if c['ds']==B]

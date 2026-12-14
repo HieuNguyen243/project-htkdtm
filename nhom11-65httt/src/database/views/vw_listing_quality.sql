@@ -72,7 +72,7 @@ SELECT
         2
     ) AS freshness_hours
 
-FROM analytics.vw_listing_current;
+FROM analytics.vw_listing_by_batch;
 
 
 COMMENT ON VIEW analytics.vw_listing_quality IS

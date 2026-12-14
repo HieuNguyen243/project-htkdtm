@@ -22,6 +22,17 @@ ALLOWED_MARTS = {
     "mart_data_quality",
     "mart_affordability_by_district",
     "mart_data_quality_by_source",
+    "vw_market_price",
+    "vw_affordability",
+    "vw_listing_quality",
+    "vw_import_batch_quality",
+    "vw_available_batches",
+    "vw_listing_by_batch",
+    "vw_raw_observation",
+    "vw_batch_market_price",
+    "vw_batch_affordability",
+    "vw_batch_listing_quality",
+    "vw_import_batch_quality",
 }
 
 
@@ -88,3 +99,24 @@ def fetch_mart(table_name):
         }
         for row in rows
     ]
+
+
+def fetch_available_batches():
+    return fetch_mart("vw_available_batches")
+
+
+def fetch_batch_listings(batch_id):
+    if not isinstance(batch_id, str) or not batch_id.strip():
+        raise ValueError("batch_id is required")
+    with get_cloud_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT * FROM analytics.vw_listing_by_batch
+                WHERE batch_id = %s
+                ORDER BY listing_id
+                """,
+                (batch_id,),
+            )
+            rows = cur.fetchall()
+    return [{key: normalize_value(value) for key, value in row.items()} for row in rows]

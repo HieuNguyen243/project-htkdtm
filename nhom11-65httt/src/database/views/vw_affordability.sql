@@ -62,7 +62,7 @@ SELECT
 
     'rent_only'::TEXT AS cost_scope
 
-FROM analytics.vw_listing_current;
+FROM analytics.vw_listing_by_batch;
 
 
 COMMENT ON VIEW analytics.vw_affordability IS

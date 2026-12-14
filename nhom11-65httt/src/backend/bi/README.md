@@ -270,3 +270,46 @@ Khong commit cac file .env chua thong tin ket noi.
 Khong cong khai du lieu khi chua duoc phep.
 TV3 va TV4 su dung ket noi Reader phia may chu.
 
+## Khôi phục an toàn bằng Superset instance mới
+
+Không khởi động lại instance cũ nếu chưa tìm được `SUPERSET_SECRET_KEY` đã mã hóa
+metadata của nó. Script yêu cầu chọn instance rõ ràng để tránh vô tình dùng lại
+volume cũ:
+
+- `bash setup_bi_cloud.sh --fresh`: tạo Superset mới tại `http://localhost:8091`,
+  dùng container `phongtro_superset_fresh_app` và volume
+  `phongtro_superset_fresh_metadata`. Instance cũ ở cổng 8089 và volume
+  `phongtro_superset_metadata` không bị thay đổi. Mặc định chế độ này cần các view
+  batch `vw_batch_market_price`, `vw_batch_affordability` và
+  `vw_batch_listing_quality` đã được triển khai, có dữ liệu công bố.
+- `bash setup_bi_cloud.sh --fresh --legacy-views`: chế độ tương thích rõ ràng khi
+  chỉ có các view cũ `vw_market_price`, `vw_affordability` và
+  `vw_listing_quality`. Chế độ này không cung cấp lịch sử batch.
+- `bash setup_bi_cloud.sh --reuse-existing`: chỉ dùng khi chủ động muốn kết nối lại
+  volume metadata cũ; lệnh này không sửa được lỗi key giải mã.
+
+Trước khi chạy, cấu hình `.env` và `.env.reader` bằng thông tin riêng của máy.
+Không đưa mật khẩu, database URI, Supabase key hay `SUPERSET_SECRET_KEY` thật lên
+GitHub. Nếu kiểm tra view thất bại, script dừng trước khi tạo hoặc khởi động
+container; cần triển khai/kiểm tra migration và dữ liệu Supabase trước, không xóa
+volume để bỏ qua lỗi.
+
+### Công bố batch hiện có cho giao diện
+
+Trạng thái đã đối soát: batch `v20261129_1139_bi_fix01` có 672 snapshot, 672
+listing duy nhất và 672 dòng accepted/representative. Với tài khoản quản trị dự
+án Supabase, thực hiện theo thứ tự:
+
+1. Chạy `src/database/supabase/010_batch_publication_and_raw.sql` trong SQL Editor.
+   Migration này tạo metadata và view batch nhưng không tự công bố dữ liệu.
+2. Chạy `src/database/supabase/011_publish_verified_batch_v20261129_1139_bi_fix01.sql`.
+   Script này chỉ công bố batch đã đối soát ở trên; nó sẽ rollback nếu metadata,
+   snapshot hoặc số dòng hiển thị không khớp 672.
+3. Kiểm tra `analytics.vw_available_batches` có batch trên và
+   `analytics.vw_listing_by_batch` trả 672 dòng.
+4. Chạy lại `bash setup_bi_cloud.sh --fresh` để chuyển Superset instance mới sang
+   dataset theo batch. Không dùng `--legacy-views` cho lần chạy này.
+
+Không chạy bước 2 trước bước 1. Hai file SQL là thao tác trên database dùng chung;
+chỉ tài khoản quản trị nên thực hiện và không gửi thông tin xác thực vào GitHub.
+

@@ -48,9 +48,11 @@ SELECT
         AS warning_count
 
 FROM audit.ingest_batch b
-
 LEFT JOIN issue_summary i
-    ON b.batch_id = i.batch_id;
+    ON b.batch_id = i.batch_id
+WHERE b.data_origin = 'real'
+  AND b.import_status = 'succeeded'
+  AND b.published_at IS NOT NULL;
 
 
 COMMENT ON VIEW analytics.vw_import_batch_quality IS

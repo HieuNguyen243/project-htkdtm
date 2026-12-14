@@ -14,6 +14,7 @@ if str(FRONTEND_DIR) not in sys.path:
 
 from config import DEFAULT_SUPERSET_URL, SUPERSET_DASHBOARDS
 from providers.ai_service import MarketAiService
+from providers.base import load_listings_csv
 from providers.supabase_provider import SupabaseProvider
 from ui.components import (
     GEO_CONFIDENCE_LABELS,
@@ -135,25 +136,16 @@ class UiHelperTests(unittest.TestCase):
         self.assertFalse(check_superset_health("not-a-valid-url"))
         self.assertFalse(check_superset_health("ftp://localhost:8089"))
 
-    def test_supabase_provider_local_fallback(self) -> None:
+    def test_supabase_provider_requires_database_configuration(self) -> None:
         sb = SupabaseProvider(supabase_url="", supabase_anon_key="")
         listings = sb.get_listings_dict()
-        self.assertGreaterEqual(len(listings), 600)
-        summary = sb.get_market_summary()
-        self.assertGreater(len(summary), 0)
-        dist_summary = {r["district"]: r for r in sb.get_district_summary()}
-        self.assertEqual(dist_summary["Đống Đa"]["median_rent"], 3_850_000)
-        self.assertEqual(dist_summary["Cầu Giấy"]["median_rent"], 3_800_000)
-        self.assertEqual(dist_summary["Thanh Xuân"]["median_rent"], 3_800_000)
-        aff = sb.get_affordability_stats()
-        self.assertIn("under_3m_pct", aff)
-        dq = sb.get_data_quality_stats()
-        self.assertEqual(dq["missing_area_count"], 1)
-        self.assertEqual(dq["missing_fees_count"], 340)
+        self.assertEqual(listings, {})
+        self.assertFalse(sb.get_status_summary()["is_supabase"])
+        self.assertEqual(sb.get_available_batches(), [])
 
     def test_ai_service_valuation_and_rag(self) -> None:
-        sb = SupabaseProvider(supabase_url="", supabase_anon_key="")
-        all_rows = sb.get_listings_list()
+        csv_path = FRONTEND_DIR.parents[1] / "data" / "releases" / "v20261129_1139" / "listings.csv"
+        all_rows = list(load_listings_csv(csv_path).values())
         ai = MarketAiService(all_rows)
         metrics = ai.get_model_evaluation_metrics()
         self.assertIn("mae_vnd", metrics)

@@ -65,6 +65,31 @@ src/frontend/
 
 Yêu cầu **Python >= 3.10**.
 
+Từ thư mục gốc `nhom11-65httt`, chạy:
+
+```bash
+bash setup.sh
+```
+
+Script tạo `src/frontend/.env` từ `.env.example` và tạo
+`src/backend/bi/.env.reader` từ mẫu nếu chưa có. Mẫu frontend chứa Supabase URL
+và publishable/anon key công khai; quyền đọc dữ liệu vẫn do grants/RLS của
+Supabase quyết định. Không thêm service-role key, mật khẩu hay Gemini API key
+vào mẫu này.
+
+Để đọc các batch đã công bố, nhập `BI_DB_PASSWORD` do TV2 cấp riêng vào
+`src/backend/bi/.env.reader`. Mật khẩu này chỉ dành cho Reader và không được
+commit/chia sẻ công khai. Nếu chưa có mật khẩu Reader, một số Data Mart REST
+vẫn có thể đọc được nhưng danh sách batch có thể chưa khả dụng.
+
+Khởi chạy web:
+
+```bash
+bash run_app.sh
+```
+
+Hoặc cài và chạy thủ công:
+
 ```bash
 # 1. Cài đặt các thư viện phụ thuộc (nếu chưa có)
 pip install -r nhom11-65httt/src/frontend/requirements.txt

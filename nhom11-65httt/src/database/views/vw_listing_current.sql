@@ -28,6 +28,7 @@ WITH ranked_listing AS (
         ON s.batch_id = b.batch_id
 
     WHERE b.import_status = 'succeeded'
+      AND b.published_at IS NOT NULL
 )
 
 SELECT *

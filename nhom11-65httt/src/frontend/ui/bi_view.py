@@ -32,14 +32,14 @@ def render_bi_view(
             base_url = st.text_input(
                 "Địa chỉ máy chủ Apache Superset (Base URL):",
                 value=default_url,
-                help="Mặc định là http://localhost:8089 theo cấu hình setup_bi.sh của TV2.",
+                help="Nhập Base URL Apache Superset đang chạy theo cấu hình triển khai của TV2.",
                 key="bi_superset_base_url",
             ).strip().rstrip("/")
         with c_status:
             st.markdown("**Trạng thái Apache Superset:**")
             is_online = check_superset_health(base_url)
             if is_online:
-                st.success("🟢 Superset Online (8089)")
+                st.success("🟢 Superset Online")
             else:
                 st.warning("🟡 Superset Offline / Chưa bật Docker")
         with c_embed:

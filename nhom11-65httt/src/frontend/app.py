@@ -34,13 +34,20 @@ st.set_page_config(
 
 @st.cache_resource
 def get_supabase_provider() -> SupabaseProvider:
-    """Instantiate and cache the Supabase Data Mart provider with transparent local fallback."""
+    """Instantiate and cache the Supabase database provider without CSV fallback."""
     return SupabaseProvider()
 
 
 def main() -> None:
     supabase_provider = get_supabase_provider()
-    all_listings = supabase_provider.get_listings_list()
+    available_batches = supabase_provider.get_available_batches()
+    if available_batches:
+        batch_labels = {
+            row["batch_id"]: row.get("label") or row["batch_id"]
+            for row in available_batches
+        }
+    else:
+        batch_labels = {}
 
     # --- SIDEBAR: Configuration & Global Slicing ---
     with st.sidebar:
@@ -49,6 +56,18 @@ def main() -> None:
 
         # 1. Global Slicing Filter
         st.markdown("### 🎛️ Lát cắt phân tích chung")
+        if batch_labels:
+            selected_batch_id = st.selectbox(
+                "Đợt dữ liệu đã công bố:",
+                options=list(batch_labels),
+                format_func=lambda batch_id: batch_labels[batch_id],
+                key="global_filter_batch",
+            )
+            all_listings = supabase_provider.get_listings_for_batch(selected_batch_id)
+        else:
+            selected_batch_id = None
+            all_listings = []
+            st.error("Không có đợt dữ liệu đã công bố hoặc không thể kết nối cơ sở dữ liệu.")
         sel_district = st.selectbox(
             "Khu vực Quận:",
             options=["Tất cả"] + list(DISTRICTS),
@@ -93,7 +112,7 @@ def main() -> None:
         superset_url = st.text_input(
             "Superset URL:",
             value=DEFAULT_SUPERSET_URL,
-            help="Cổng mặc định là 8089 được triển khai bởi TV2 qua setup_bi.sh.",
+            help="Nhập Base URL Apache Superset đang chạy theo cấu hình triển khai của TV2.",
             key="global_superset_url",
         ).strip().rstrip("/")
 
