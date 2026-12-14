@@ -1,5 +1,9 @@
 # HƯỚNG DẪN CÀI ĐẶT PHÂN HỆ POSTGRESQL VÀ BI
 
+Hướng dẫn hiện hành nằm trong [bàn giao Superset](ban_giao_superset.md) và
+[cấu trúc mã nguồn](../cau_truc_ma_nguon.md). Nội dung bên dưới ghi lại quy trình
+demo/mart trước đây, mã các script đã gỡ có trong bản lưu local.
+
 ## 1. Yêu cầu môi trường
 
 - Git.

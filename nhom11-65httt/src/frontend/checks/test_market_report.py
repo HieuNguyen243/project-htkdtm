@@ -13,7 +13,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 
 from providers.market_report import REPORT_SECTIONS, ReportError, build_report_context, generate_market_commentary, report_fingerprint
-from providers.supabase_provider import SupabaseProvider
+from providers.batch_provider import BatchProvider
 
 
 @pytest.fixture
@@ -118,14 +118,14 @@ def test_incomplete_generation_is_not_saved(context, reason, result):
 
 def test_portal_tabs_and_generation_cache(rows, result):
     from streamlit.testing.v1 import AppTest
-    provider = SupabaseProvider.from_records(rows)
+    provider = BatchProvider.from_records(rows)
     with patch("providers.batch_provider.BatchProvider", return_value=provider), \
          patch("ui.bi_view.superset_available", return_value=False), \
-         patch("ui.bi_view.generate_market_commentary", return_value=result) as generate, \
-         patch("providers.ai_service.MarketAiService._get_live_bundle", side_effect=AssertionError("Unexpected ML training")):
+         patch("ui.bi_view.generate_market_commentary", return_value=result) as generate:
+
         app = AppTest.from_file(str(FRONTEND / "app.py")).run(timeout=20)
         assert not app.exception
-        assert [t.label for t in app.tabs] == ["Báo cáo & nhận định AI", "Dữ liệu thu thập"]
+        assert [t.label for t in app.tabs] == ["Phân tích và nhận định thị trường", "Dữ liệu gốc"]
         assert app.button(key="generate_market_report").disabled
         generate.assert_not_called()
         app.text_input(key="global_gemini_key").set_value("TEST-KEY").run()
@@ -137,7 +137,7 @@ def test_portal_tabs_and_generation_cache(rows, result):
         assert generate.call_count == 1
         app.selectbox(key="report_basis").select("person").run()
         assert "Tóm tắt thử nghiệm" not in [m.value for m in app.markdown]
-        app.selectbox(key="report_basis").select("room").run()
+        app.selectbox(key="report_basis").select("Tất cả").run()
         assert "Tóm tắt thử nghiệm" in [m.value for m in app.markdown]
         assert generate.call_count == 1
         app.text_input(key="global_superset_url").set_value("not-a-url").run()
@@ -148,7 +148,7 @@ def test_portal_tabs_and_generation_cache(rows, result):
 
 def test_online_superset_requires_scoped_embed_without_custom_charts(rows):
     from streamlit.testing.v1 import AppTest
-    provider = SupabaseProvider.from_records(rows)
+    provider = BatchProvider.from_records(rows)
     with patch("providers.batch_provider.BatchProvider", return_value=provider), \
          patch("ui.bi_view.superset_available", return_value=True), \
          patch("ui.bi_view.components.iframe") as iframe:

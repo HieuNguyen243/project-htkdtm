@@ -1,4 +1,4 @@
-"""Enable embedding for the three reporting dashboards using server credentials.
+"""Enable embedding for the unified reporting dashboard using server credentials.
 
 Run deliberately during deployment, never from a browser request. Existing
 dashboard origin restrictions are preserved when the configured origins are added.
@@ -6,17 +6,21 @@ dashboard origin restrictions are preserved when the configured origins are adde
 import argparse
 import getpass
 import os
+from pathlib import Path
 import sys
 from urllib.parse import urlparse
 
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from bi.superset.dashboard_contract import DASHBOARD_SLUG
 
 
 def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Bật đồng bộ bộ lọc Superset cho cổng báo cáo")
+    parser = argparse.ArgumentParser(description="Bật nhúng dashboard tổng hợp Superset cho website")
     parser.add_argument("--url", default=os.getenv("SUPERSET_URL", "http://localhost:8089"))
     parser.add_argument("--user", default=os.getenv("SUPERSET_USERNAME"))
     parser.add_argument("--origin", action="append", default=[])
@@ -42,7 +46,7 @@ def main():
                  "provider": "db", "refresh": True})["access_token"]
     session.headers.update({"Authorization": f"Bearer {token}", "Referer": args.url.rstrip("/") + "/"})
     session.headers["X-CSRFToken"] = call("GET", "/security/csrf_token/")["result"]
-    for slug in ("phongtro-market", "phongtro-affordability", "phongtro-quality"):
+    for slug in (DASHBOARD_SLUG,):
         existing = session.get(base + f"/dashboard/{slug}/embedded", timeout=20, allow_redirects=False)
         if existing.status_code not in {200, 404}:
             raise RuntimeError(f"Không đọc được cấu hình Embed: HTTP {existing.status_code}")

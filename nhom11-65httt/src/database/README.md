@@ -38,8 +38,19 @@ PostgreSQL 16.
 - Nhập lặp không làm nhân đôi dữ liệu.
 - Không thay NULL bằng 0.
 - Tách biệt dữ liệu thực và giả lập.
-- Tài khoản BI chỉ có quyền đọc.
+- Theo cấu hình hiện tại, các thành viên và dịch vụ dùng chung admin `postgres`.
 
 ## Trạng thái
 
 Đang triển khai.
+
+## Bộ view Superset theo đợt đã công bố
+
+Chạy `supabase/010_deploy_superset_views.sql` bằng tài khoản quản trị sau khi tạo
+bảng. Các dịch vụ dùng chung admin `postgres`, cấu hình tại `src/.env`.
+Bundle bổ sung metadata công bố, tạo bốn dataset P/A/Q/B
+và hai view hỗ trợ; có thể chạy lại và không tự công bố dữ liệu.
+
+Hợp đồng cột, metric cho 30 thành phần, hướng dẫn triển khai và kiểm thử:
+[Bàn giao view Superset](../../docs/bi/superset_views_handover.md).
+Truy vấn đối soát: `validation/superset_reference_queries.sql`.

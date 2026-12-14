@@ -4,48 +4,48 @@ from __future__ import annotations
 
 import csv
 import os
+import sys
 from pathlib import Path
+from dotenv import dotenv_values
 
 FRONTEND_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = FRONTEND_DIR.parent / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from bi.superset.dashboard_contract import DASHBOARD_SLUG, DASHBOARD_TITLE, DASHBOARD_DESCRIPTION
+
 PROJECT_DATA_DIR = FRONTEND_DIR.parents[1] / "data"
 REFERENCE_DATA_DIR = PROJECT_DATA_DIR / "reference"
 
-DEFAULT_REAL_LISTINGS_PATH = PROJECT_DATA_DIR / "listings.csv"
+
+def service_setting(name: str, default: str = "") -> str:
+    value = os.environ.get(name)
+    if value is not None:
+        return value
+    env_path = FRONTEND_DIR.parent / ".env"
+    values = dotenv_values(env_path) if env_path.is_file() else {}
+    return values.get(name) or default
+
+
+def portal_data_source() -> str:
+    mode = service_setting("PORTAL_DATA_SOURCE", "database").strip().lower()
+    if mode not in {"database", "csv"}:
+        raise ValueError("PORTAL_DATA_SOURCE phải là database hoặc csv.")
+    return mode
 
 # Apache Superset BI connection (TV2 defaults to localhost:8089)
-DEFAULT_SUPERSET_URL = os.environ.get("SUPERSET_URL", "http://localhost:8089")
-
-# Supabase Data Mart configuration (TV2 credentials)
-DEFAULT_SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-DEFAULT_SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+DEFAULT_SUPERSET_URL = service_setting("SUPERSET_URL", "http://localhost:8089")
 
 # Gemini API configuration for AI Chatbot (TV3 module)
-DEFAULT_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-DEFAULT_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+DEFAULT_GEMINI_API_KEY = service_setting("GEMINI_API_KEY", "")
+DEFAULT_GEMINI_MODEL = service_setting("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-SUPERSET_DASHBOARDS: tuple[dict[str, str], ...] = (
-    {
-        "slug": "phongtro-market",
-        "title": "Phân tích thị trường giá thuê",
-        "description": "Phân tích giá thuê trung vị, phân bố giá theo quận, đơn giá/m² và cơ cấu nguồn cung.",
-        "accent": "#b65b91",
-        "kpi_summary": "10 biểu đồ: Giá trung vị, P25/P75, giá/m² theo quận, phân bố khoảng giá và bảng chi tiết.",
-    },
-    {
-        "slug": "phongtro-affordability",
-        "title": "Phân tích khả năng chi trả",
-        "description": "Độ bao phủ ngân sách sinh viên (mức 2-3-4-5 triệu), tương quan tiền cọc và chi phí sinh hoạt.",
-        "accent": "#348477",
-        "kpi_summary": "10 biểu đồ: Tỷ lệ phù hợp ngân sách 3M, độ phủ giá, thiếu giá, so sánh các mức ngân sách.",
-    },
-    {
-        "slug": "phongtro-quality",
-        "title": "Phân tích chất lượng dữ liệu",
-        "description": "Theo dõi tỷ lệ thiếu giá, thiếu phí, thiếu tọa độ, cờ nghi trùng và chất lượng các đợt nhập batch.",
-        "accent": "#8062b4",
-        "kpi_summary": "10 biểu đồ: Tỷ lệ thiếu dữ liệu theo trường, chất lượng tọa độ, độ mới theo nguồn và nhật ký batch.",
-    },
-)
+SUPERSET_DASHBOARD = {
+    "slug": DASHBOARD_SLUG,
+    "title": DASHBOARD_TITLE,
+    "description": DASHBOARD_DESCRIPTION,
+}
 
 DISTRICTS: tuple[str, ...] = ("Thanh Xuân", "Đống Đa", "Cầu Giấy")
 
@@ -61,6 +61,8 @@ DEFAULT_ROOM_TYPES: dict[str, str] = {
 
 def load_room_types_catalog() -> dict[str, str]:
     """Dynamically load room types from reference/room_types.csv with fallback."""
+    if portal_data_source() == "database":
+        return dict(DEFAULT_ROOM_TYPES)
     catalog_path = REFERENCE_DATA_DIR / "room_types.csv"
     if not catalog_path.exists():
         return dict(DEFAULT_ROOM_TYPES)
@@ -96,6 +98,8 @@ DEFAULT_AMENITIES: dict[str, str] = {
 
 def load_amenity_catalog() -> dict[str, str]:
     """Dynamically load amenity catalog from reference/amenity_catalog.csv with fallback."""
+    if portal_data_source() == "database":
+        return dict(DEFAULT_AMENITIES)
     catalog_path = REFERENCE_DATA_DIR / "amenity_catalog.csv"
     if not catalog_path.exists():
         return dict(DEFAULT_AMENITIES)
@@ -121,44 +125,3 @@ PRICE_BASIS_LABELS: dict[str, str] = {
 }
 
 DATA_SOURCES: tuple[str, ...] = ("phongtro123", "muaban", "mixstay")
-
-# Schema standard 36 columns for clean TV1 listings
-REQUIRED_LISTING_COLUMNS: tuple[str, ...] = (
-    "listing_id",
-    "source_name",
-    "source_record_key",
-    "public_code",
-    "source_url",
-    "raw_ref",
-    "run_id",
-    "content_hash",
-    "collected_at",
-    "posted_at",
-    "posted_date",
-    "expires_on",
-    "title",
-    "description_clean",
-    "room_type",
-    "area_m2",
-    "rent_vnd_month",
-    "price_basis",
-    "deposit_vnd",
-    "deposit_months",
-    "fees_json",
-    "amenities_json",
-    "district",
-    "ward",
-    "address_clean",
-    "latitude",
-    "longitude",
-    "geo_confidence",
-    "max_occupants",
-    "available_rooms",
-    "duplicate_group_id",
-    "duplicate_status",
-    "is_representative",
-    "listing_status",
-    "record_status",
-    "quality_flags_json",
-)
-

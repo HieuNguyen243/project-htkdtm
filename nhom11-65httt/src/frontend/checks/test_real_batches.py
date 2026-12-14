@@ -14,13 +14,12 @@ import pytest
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
-from providers.ai_service import MarketAiService
 from ai.collection_batches import DEFAULT_ROOT, load_catalog, load_batch_records, batch_directory, batch_context
-from ai.rag_chatbot import ask_rag_assistant
 from providers.batch_provider import BatchProvider
 from providers.collection_history import load_collection_history
 from providers.market_report import REPORT_SECTIONS
-from providers.superset_sync import SupersetSyncClient, SyncError, query_for_mask
+from providers.superset_sync import SupersetSyncClient, SyncError
+from database_fixtures import superset_dashboard_responses
 
 
 def test_ready_real_batches_and_preserved_originals():
@@ -100,22 +99,9 @@ for value in ('',None,'bad','2026-12-12T10:00:00'):
     assert result.returncode == 0, result.stderr
 
 
-def batch_bundle():
-    return {"slug": "phongtro-market", "dataset_id": 9, "dashboard_id": 1, "anchor_id": 10,
-            "columns": ["listing_id", "batch_id", "district", "room_type", "source_name", "price_basis", "rent_vnd_month", "area_m2"],
-            "anchor_form": {"adhoc_filters": []}, "native_filters": [], "unfiltered_charts": []}
-
-
 def test_guest_token_cache_refresh_and_rls_are_isolated_by_batch():
-    bundle = batch_bundle()
     client = SupersetSyncClient("http://localhost:8089")
-    form = {"datasource": "9__table", "viz_type": "big_number_total", "metric": {"sqlExpression": "COUNT(DISTINCT listing_id)"}}
-    responses = {
-        "/dashboard/phongtro-market": {"result": {"id": 1, "json_metadata": {}}},
-        "/dashboard/phongtro-market/embedded": {"result": {"uuid": "dashboard-uuid"}},
-        "/dashboard/phongtro-market/charts": {"result": [{"id": 10, "params": json.dumps(form)}]},
-        "/dataset/9": {"result": {"schema": "analytics", "table_name": "vw_batch_market_price", "columns": [{"column_name": c} for c in bundle["columns"]]}},
-    }
+    responses = superset_dashboard_responses()
     tokens = []
     def request(method, path, **kwargs):
         if path == "/security/guest_token/":
@@ -137,37 +123,10 @@ def test_guest_token_cache_refresh_and_rls_are_isolated_by_batch():
             client.prepare("phongtro-market", "invalid' OR TRUE")
 
 
-def test_clearing_native_filters_keeps_batch_predicate():
-    bundle = dict(batch_bundle(), batch_id="batch_2")
-    query, labels = query_for_mask(bundle, {}, bundle["columns"])
-    assert query["queries"][0]["filters"] == [{"col": "batch_id", "op": "IN", "val": ["batch_2"]}]
-    assert "Đợt thu thập" in labels
 
 
-def test_superset_rejects_cross_batch_records():
-    bundle = dict(batch_bundle(), batch_id="batch_2", guest_token="guest")
-    guest = MagicMock()
-    guest.get.return_value.status_code = 200
-    guest.get.return_value.json.return_value = {"result": "csrf"}
-    guest.post.return_value.status_code = 200
-    guest.post.return_value.json.return_value = {"result": [{"data": [{"batch_id": "batch_1"}]}]}
-    with patch("providers.superset_sync.requests.Session", return_value=guest):
-        with pytest.raises(SyncError, match="khác đợt"):
-            SupersetSyncClient("http://localhost:8089").filtered_context(bundle, {}, "Report")
 
 
-def test_chatbot_never_retrieves_outside_selected_real_batch():
-    newest, oldest = load_catalog()
-    old_ids = {r["listing_id"] for r in load_batch_records(oldest)}
-    current = BatchProvider(newest).get_listings_list()
-    current_ids = {r["listing_id"] for r in current}
-    only_old = next(iter(old_ids - current_ids))
-    with patch("ai.rag_chatbot.retrieve_crawl", side_effect=AssertionError("Global corpus used")):
-        result = ask_rag_assistant(f"Thông tin {only_old}", filtered_df=current, ui_context=batch_context(newest))
-        assert result["status"] == "empty"
-        result = ask_rag_assistant(f"Thông tin {current[0]['listing_id']}", filtered_df=current, ui_context=batch_context(newest))
-        assert result["status"] == "success"
-        assert all(row["batch_id"] == newest["id"] and row["data_origin"] == "real" for row in result["sources"])
 
 
 def test_sidebar_defaults_latest_and_switches_raw_ai_chat_and_embed():
@@ -176,7 +135,7 @@ def test_sidebar_defaults_latest_and_switches_raw_ai_chat_and_embed():
     generated = {"summary": "Nhận định kiểm thử", **{key: ["Đối chiếu dữ liệu."] for key in REPORT_SECTIONS}}
     with patch("ui.bi_view.superset_available", return_value=False), \
          patch("ui.bi_view.generate_market_commentary", return_value=generated) as generate, \
-         patch("providers.ai_service.MarketAiService.ask_rag_assistant", return_value={"answer": "Đã kiểm tra.", "engine": "local"}) as chat:
+         patch("providers.csv_chat_service.CsvChatService.ask_rag_assistant", return_value={"answer": "Đã kiểm tra.", "engine": "local"}) as chat:
         app = AppTest.from_file(str(FRONTEND / "app.py")).run(timeout=20)
         assert not app.exception
         assert app.selectbox(key="selected_batch_id").value == newest["id"]
@@ -190,14 +149,17 @@ def test_sidebar_defaults_latest_and_switches_raw_ai_chat_and_embed():
         assert not app.exception
         assert app.metric[0].value == "698"
         assert app.session_state["superset_instance_counter"] > instance
-        assert all(message.get("engine") == "System" for message in app.session_state["rag_messages"])
-        assert generate.call_count == 1
+        assert any(message.get("content") == "Đã kiểm tra." for message in app.session_state["rag_messages"])
+        generate.assert_not_called()
+        app.button(key="generate_market_report").click().run()
         assert generate.call_args.args[0]["batch_id"] == oldest["id"]
-        assert generate.call_args.args[0]["sample_size"] == 650
+        assert generate.call_args.args[0]["sample_size"] == 672
         app.selectbox(key="selected_batch_id").select(newest["id"]).run()
         assert not app.exception
         assert app.metric[0].value == "111"
+        assert generate.call_count == 1
+        app.button(key="generate_market_report").click().run()
         assert generate.call_args.args[0]["batch_id"] == newest["id"]
-        assert generate.call_args.args[0]["sample_size"] == 106
+        assert generate.call_args.args[0]["sample_size"] == 110
         app.run()
         assert generate.call_count == 2

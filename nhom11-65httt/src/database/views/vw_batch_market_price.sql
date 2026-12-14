@@ -1,4 +1,5 @@
-CREATE OR REPLACE VIEW analytics.vw_batch_market_price AS
+CREATE OR REPLACE VIEW analytics.vw_batch_market_price
+WITH (security_barrier = true, security_invoker = false) AS
 
 SELECT
     listing_id,
@@ -55,13 +56,39 @@ SELECT
 
         ELSE '5m_and_above'
 
-    END AS price_range
+    END AS price_range,
+
+    CASE
+        WHEN rent_vnd_month IS NULL THEN 'Chưa có giá'
+        WHEN rent_vnd_month < 2000000 THEN 'Dưới 2 triệu'
+        WHEN rent_vnd_month < 3000000 THEN '2 đến dưới 3 triệu'
+        WHEN rent_vnd_month < 4000000 THEN '3 đến dưới 4 triệu'
+        WHEN rent_vnd_month < 5000000 THEN '4 đến dưới 5 triệu'
+        ELSE 'Từ 5 triệu'
+    END AS price_range_label,
+
+    CASE
+        WHEN rent_vnd_month IS NULL THEN 6
+        WHEN rent_vnd_month < 2000000 THEN 1
+        WHEN rent_vnd_month < 3000000 THEN 2
+        WHEN rent_vnd_month < 4000000 THEN 3
+        WHEN rent_vnd_month < 5000000 THEN 4
+        ELSE 5
+    END AS price_range_order,
+
+    CASE
+        WHEN price_basis = 'room' AND rent_vnd_month > 0 AND area_m2 > 0
+        THEN 1 ELSE 0
+    END AS valid_rent_per_m2,
+
+    batch_no,
+    batch_label,
+    published_at,
+    publication_from,
+    publication_through
 
 FROM analytics.vw_listing_by_batch;
 
 
 COMMENT ON VIEW analytics.vw_batch_market_price IS
-'Du lieu phan tich gia thue va gia thue tren met vuong';
-
-GRANT SELECT ON analytics.vw_batch_market_price
-TO bi_reader;
+'P / D1: listing-grain data from published real batches. Filter batch_id and price_basis=room in every chart; aggregate after native filters.';

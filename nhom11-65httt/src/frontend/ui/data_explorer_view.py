@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import streamlit as st
@@ -14,6 +15,102 @@ from providers.collection_history import (
     history_signature, load_collection_history,
 )
 from ui.components import is_safe_http_url
+
+
+def database_observation(row) -> RawObservation:
+    stamp = row.get("collected_at")
+    return RawObservation(str(row["observation_id"]),row["batch_id"],row["source_name"],
+        row.get("district") or "Chưa rõ",stamp.isoformat() if hasattr(stamp,"isoformat") else str(stamp or ""),
+        row.get("source_artifact") or "",int(row.get("source_row_number") or 0)+1,dict(row["raw_data"]))
+
+
+def render_database_explorer_view(repository, batch) -> None:
+    batch_id = batch["id"]
+    st.markdown('<div class="report-section-label">KHO DỮ LIỆU THU THẬP</div>',unsafe_allow_html=True)
+    heading,refresh = st.columns([4,1],vertical_alignment="center")
+    heading.header("Dữ liệu gốc của đợt đã công bố")
+    heading.caption("Đọc từ Supabase · Giữ nguyên giá trị và dấu vết nguồn thu thập")
+    if refresh.button("Làm mới dữ liệu",key="history_refresh",icon=":material/refresh:",width="stretch"):
+        st.session_state.pop("history_export_payload",None)
+        st.rerun()
+    previous_sources = st.session_state.get("history_sources",[])
+    options = repository.get_raw_options(batch_id,previous_sources)
+    with st.container(border=True,key="history_filters"):
+        title,reset = st.columns([4,1])
+        title.markdown("**Phạm vi tra cứu**")
+        reset.button("Đặt lại bộ lọc",on_click=_reset_history_filters,key="history_reset",width="stretch")
+        label,sources_control,district_control = st.columns([1.3,1,1])
+        label.caption("ĐỢT ĐANG CHỌN Ở SIDEBAR")
+        label.write(batch["label"])
+        _valid_multiselect("history_sources",options["sources"])
+        sources = sources_control.multiselect("Nguồn tin",options["sources"],key="history_sources",placeholder="Tất cả nguồn")
+        if sources != previous_sources:
+            options = repository.get_raw_options(batch_id,sources)
+        _valid_multiselect("history_districts",options["districts"])
+        districts = district_control.multiselect("Khu vực (quận)",options["districts"],key="history_districts",placeholder="Tất cả khu vực")
+        search = st.text_input("Tìm trong dữ liệu gốc",key="history_search",max_chars=300,
+                               placeholder="Mã tin, tiêu đề, địa chỉ hoặc nội dung…")
+    filters = {"sources":sources,"districts":districts,"query":search}
+    summary = repository.get_raw_summary(batch_id,filters)
+    scope = json.dumps([batch.get("cache_token",batch_id),filters],sort_keys=True,ensure_ascii=False)
+    if st.session_state.get("history_filter_scope") != scope:
+        st.session_state["history_page"] = 1
+        st.session_state["history_filter_scope"] = scope
+        st.session_state.pop("history_export_payload",None)
+    m1,m2,m3,m4 = st.columns(4)
+    m1.metric("Bản ghi đang chọn",f"{summary['count']:,}",help=f"Trong {batch['raw_count']:,} quan sát gốc trong phạm vi")
+    m2.metric("Đợt thu thập",1)
+    m3.metric("Nguồn tin",summary["sources"])
+    m4.metric("Khu vực",summary["districts"])
+    if not summary["count"]:
+        st.info("Không có bản ghi khớp bộ lọc. Hãy xóa từ khóa hoặc đặt lại phạm vi tra cứu.")
+        return
+    with st.container(border=True,key="history_records"):
+        st.subheader("Bản ghi từ nguồn")
+        export,export_hint = st.columns([1,3],vertical_alignment="center")
+        if export.button("Xuất dữ liệu đã lọc",key="history_prepare_export",width="stretch"):
+            complete = [database_observation(r) for r in repository.export_raw(batch_id,filters)]
+            st.session_state["history_export_payload"] = {"scope":scope,"csv":export_csv(complete),"json":export_json(complete),"count":len(complete)}
+        export_hint.caption("Bản xuất gồm toàn bộ kết quả khớp bộ lọc, kể cả những trang chưa xem.")
+        payload = st.session_state.get("history_export_payload")
+        if payload and payload["scope"] == scope:
+            csv_action,json_action = st.columns(2)
+            csv_action.download_button("Tải CSV",payload["csv"],file_name=f"{batch_id}_raw.csv",mime="text/csv",key="history_csv")
+            json_action.download_button("Tải JSON",payload["json"],file_name=f"{batch_id}_raw.json",mime="application/json",key="history_json")
+            st.caption(f"Bản xuất: {payload['count']:,} quan sát.")
+        all_columns = options["columns"]
+        defaults = [n for n in ["listing_id","title","price_raw","area_m2","posted_at","collected_at"] if n in all_columns]
+        _valid_multiselect("history_columns",all_columns)
+        columns = st.multiselect("Cột dữ liệu gốc hiển thị",all_columns,default=defaults,
+            format_func=lambda n:COLUMN_LABELS.get(n,n),key="history_columns")
+        tools,jump,previous,following = st.columns([2,1,1,1],vertical_alignment="bottom")
+        size = tools.selectbox("Số dòng mỗi trang",[25,50,100],key="history_page_size")
+        if st.session_state.get("history_size") != size:
+            st.session_state["history_page"] = 1
+            st.session_state["history_size"] = size
+        pages = max(1,(summary["count"]+size-1)//size)
+        if st.session_state.get("history_page",1)>pages:
+            st.session_state["history_page"] = 1
+        page = jump.number_input("Trang",min_value=1,max_value=pages,step=1,key="history_page")
+        previous.button("Trang trước",key="history_previous",disabled=page<=1,on_click=_move_page,args=(-1,pages),width="stretch")
+        following.button("Trang sau",key="history_next",disabled=page>=pages,on_click=_move_page,args=(1,pages),width="stretch")
+        page_result = repository.get_raw_page(batch_id,filters,limit=size,page=page)
+        records = [database_observation(r) for r in page_result["rows"]]
+        frame = pd.DataFrame([{"_collection_source":r.source,"_collection_district":r.district,
+            **{name:r.values.get(name,"") for name in columns}} for r in records],dtype=str)
+        table_key = hashlib.sha256((scope+str(page)+json.dumps(columns)).encode()).hexdigest()[:16]
+        column_config = {n:st.column_config.TextColumn(COLUMN_LABELS.get(n,n)) for n in columns}
+        column_config.update({"_collection_source":st.column_config.TextColumn("Nguồn tin"),
+                              "_collection_district":st.column_config.TextColumn("Khu vực")})
+        selection = st.dataframe(frame,column_config=column_config,width="stretch",height=420,hide_index=True,
+            on_select="rerun",selection_mode="single-row",key=f"history_table_{table_key}")
+        start = (page-1)*size
+        st.caption(f"Đang xem {start+1}–{start+len(records)} / {summary['count']:,} bản ghi · Trang {page}/{pages}")
+    selected_rows = selection.selection.rows
+    if selected_rows and 0<=selected_rows[0]<len(records):
+        detail = repository.get_raw_detail(batch_id,int(records[selected_rows[0]].key))
+        _detail(database_observation(detail),{batch_id:SimpleNamespace(label=batch["label"])})
+    st.caption("Các quan sát bị loại nằm ngoài tập báo cáo. Dữ liệu gốc có thể gồm những dòng trùng tại nguồn.")
 
 COLUMN_LABELS = {
     "listing_id": "Mã tin gốc", "title": "Tiêu đề", "price_raw": "Giá tại nguồn",

@@ -94,12 +94,15 @@ flowchart TD
     VIEWS --> SUPERSET["Apache Superset"]
     SUPERSET --> EMBED["Tab 1: dashboard nhúng"]
     SUPERSET --> MATCHED["Truy vấn cùng guest token và bộ lọc"]
-    MATCHED --> GEMINI["Gemini: phân tích thống kê tổng hợp"]
+    MATCHED --> CONTEXT["AnalysisContext: đợt, bộ lọc và thống kê"]
+    CONTEXT --> GEMINI["Gemini: phân tích thống kê tổng hợp"]
     GEMINI --> INSIGHT["Nhận định dưới dashboard"]
     RAW --> BACKEND["Backend giao diện: truy vấn có batch_id"]
     VIEWS --> BACKEND
     BACKEND --> TAB2["Tab 2: dữ liệu gốc"]
-    BACKEND --> CHAT["Chatbot + nhận định dùng bộ lọc riêng"]
+    BACKEND --> CHAT["Chatbot theo đợt và điều kiện trong câu hỏi"]
+    VIEWS --> DEFAULT["Thống kê mặc định hoặc bộ lọc riêng trong đợt"]
+    DEFAULT --> CONTEXT
     AUDIT --> SIDEBAR["Sidebar: danh sách đợt đã công bố"]
     SIDEBAR -. "Phạm vi dùng chung" .-> BACKEND
     SIDEBAR -. "Guest token RLS theo đợt" .-> SUPERSET
@@ -396,6 +399,8 @@ listing duy nhất và coi phần chênh là mất dữ liệu.
 
 ## 7. Kết nối Superset với Supabase
 
+DB/ETL cung cấp view đã công bố và quyền đọc. **Một người phụ trách Superset** thực hiện toàn bộ các bước kết nối, cấu hình, nhúng, cấp token, đồng bộ bộ lọc và xác nhận trên dashboard thật. Sản phẩm bàn giao và ca nghiệm thu nằm trong [tài liệu giao việc Superset](giao_viec_superset_chi_so_bieu_do_va_tich_hop.md).
+
 1. Khởi chạy Superset và database metadata của nó bằng cấu hình triển khai.
 2. Tạo kết nối PostgreSQL tới Supabase bằng `bi_reader`, bật SSL và kiểm tra SELECT.
 3. Đăng ký các dataset `analytics.vw_batch_market_price`,
@@ -519,19 +524,11 @@ phát triển, phải được chọn tường minh, không tự bật trong mô
 
 ## 9. Đồng bộ AI và chatbot sau khi dùng database
 
-**Lần đầu mở trang:** chọn đợt mới nhất; nhận định có thể dùng bộ lọc riêng trên
-dữ liệu sạch của đợt đó. **Đổi đợt:** tải dữ liệu đúng đợt và tự tạo nhận định khi
-có khóa Gemini, sử dụng cache nếu cùng phạm vi.
+**Mở trang hoặc đổi đợt.** Phiên mới chọn đợt đã công bố mới nhất. Khi người dùng chọn đợt khác, sidebar chuyển mã đợt đó cho các phần của ứng dụng. Nhận định tự dùng tập mặc định của dashboard trong đợt đang xem. Ví dụ, D1 đợt 2 có 106 tin giá theo phòng, còn tab 2 có 111 quan sát gốc. Trước lần lọc Superset đầu tiên, người dùng có thể áp dụng bộ lọc riêng cho nhận định.
 
-**Sau khi người dùng lọc Superset:** backend nhận DataMask, ánh xạ bộ lọc được hỗ
-trợ và truy vấn chính dataset Superset bằng cùng guest token. Dữ liệu tổng hợp
-phải đồng thời giữ `batch_id`, `data_origin`, cơ sở giá mặc định và các điều kiện
-lọc hiệu lực. Gemini nhận thống kê tổng hợp và giới hạn dữ liệu.
+**Áp dụng hoặc xóa bộ lọc.** Người phụ trách Superset tiếp nhận DataMask, truy vấn với quyền guest và bộ điều kiện thực tế của biểu đồ, sau đó gửi thống kê dưới dạng JSON. AI tự chuyển sang phân tích phạm vi này. Xóa hết bộ lọc trả về tập mặc định của dashboard trong cùng đợt và vẫn giữ chế độ tự động. Đổi đợt hoặc dashboard sẽ đặt lại chế độ và loại bỏ phản hồi đang chờ của phạm vi cũ.
 
-Nếu truy vấn Superset lỗi hoặc bộ lọc chưa được hỗ trợ, dừng nhận định tự động
-và báo rõ; không lấy dữ liệu Supabase toàn đợt thay cho tập vừa lọc. Các native
-filter hiện hỗ trợ khu vực, nguồn, loại phòng; time-range hoặc kiểu filter mới
-phải được bổ sung và kiểm thử trước khi thông báo đã đồng bộ.
+**Điểm bàn giao.** Cùng một hợp đồng JSON được dùng cho phạm vi mặc định, bộ lọc riêng và bộ lọc Superset. Người phụ trách AI kiểm tra và diễn giải thống kê đã nhận. Khi truy vấn lỗi, trả trạng thái lỗi cho đúng phạm vi thay vì thay thế bằng thống kê toàn đợt. Kiểu dữ liệu, ví dụ và cách xử lý lỗi được quy định trong [tài liệu AI và hợp đồng JSON](giao_viec_ai_gemini_chatbot_va_hop_dong_du_lieu.md).
 
 **Chatbot:** đọc dữ liệu sạch/dẫn chứng trong đợt sidebar đang chọn, rồi áp dụng
 điều kiện trong câu hỏi. Đợt là phạm vi chung; bộ lọc nguồn/khu vực riêng của

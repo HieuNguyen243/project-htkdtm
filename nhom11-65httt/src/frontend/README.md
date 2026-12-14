@@ -8,103 +8,44 @@
 
 ## Giao diện báo cáo hiện tại
 
-- **Tab 1 — Báo cáo & nhận định AI:** nhúng tự động ba dashboard Apache Superset
-  (`phongtro-market`, `phongtro-affordability`, `phongtro-quality`), phía dưới là nhận định
-  thị trường được tạo qua Gemini API theo bộ lọc riêng hoặc tự động sau khi lọc Superset. Không vẽ biểu đồ thay thế
-  bằng Streamlit và không huấn luyện mô hình ML khi mở trang.
-- **Tab 2 — Dữ liệu thu thập:** tra cứu bản ghi gốc qua các đợt, lọc kết hợp theo
-  đợt thu thập, nguồn và khu vực; tìm kiếm, phân trang, chọn dòng xem toàn bộ trường
-  gốc và tải kết quả đã lọc dưới dạng CSV/JSON.
-- Chatbot nổi ở góc phải phía dưới tiếp tục sử dụng luồng hỏi đáp hiện có.
+Website có hai tab và cửa sổ chatbot ở góc dưới bên phải.
 
-Sidebar chọn đợt thật dùng chung cho Superset, AI, chatbot và tab dữ liệu gốc.
-Phiên mới mặc định đợt 2 tháng 12; đợt 1 tháng 11 được giữ nguyên để tra cứu.
-Chi tiết dữ liệu, kiểm tra và triển khai PostgreSQL/Superset:
-[Đợt dữ liệu thật](../../docs/real_collection_batches.md).
+- **Phân tích và nhận định thị trường** nhúng một dashboard Superset `phongtro-market`.
+  Ba góc Giá thuê, Khả năng chi trả và Chất lượng dữ liệu được tổ chức thành ba tab
+  bên trong dashboard. Người xem chuyển góc phân tích trực tiếp trong Superset.
+- **Dữ liệu gốc** đọc Supabase theo đợt, có bộ lọc, phân trang, xem chi tiết và xuất CSV/JSON.
+- **Nhận định AI** tính KPI từ Supabase theo bộ lọc riêng và gọi Gemini khi bấm tạo nhận định.
+- **Chatbot** truy xuất CSV của hai đợt qua ChromaDB local, lấy 8 chunk gần nhất theo cosine.
 
-Khi mới mở một dashboard, người dùng có thể dùng bộ lọc riêng theo khu vực,
-loại phòng, nguồn và cơ sở giá, sau đó nhấn **Tạo nhận định**. Ngay khi người dùng
-áp dụng bộ lọc gốc của Superset, giao diện chuyển sang **nhận định tự động theo
-Superset**. Chế độ này tiếp tục sau khi xóa bộ lọc: AI phân tích toàn bộ phạm vi
-mặc định của dashboard. Chuyển dashboard bắt đầu một phiên bộ lọc mới.
+Sidebar chọn đợt đã công bố, phiên mới chọn đợt mới nhất. Đổi đợt cập nhật guest token
+cho dashboard tổng hợp. Bộ lọc Superset áp dụng các chart P/A/Q, các chart nhật ký B
+có phạm vi toàn đợt. Nhận định AI có bộ lọc và mẫu tính KPI riêng.
 
-Embedded SDK 0.3.0 lắng nghe `observeDataMask`, đối chiếu thêm `getDataMask` và
-gom thay đổi trong 850 ms. Nhãn hiển thị hoặc sự kiện giống nhau không kích hoạt
-phân tích lại. Nhận định dùng số liệu được truy vấn từ **chính dataset Superset**,
-giữ điều kiện mặc định (`data_origin`, `price_basis`) của biểu đồ tổng số tin,
-và áp dụng đồng thời các điều kiện lọc. Truy vấn dùng cùng guest token với iframe
-để giữ quyền dữ liệu/RLS. Không dùng CSV thay thế nếu truy vấn Superset thất bại.
+Cấu hình trong `src/.env` gồm `DB_*`, `SUPERSET_URL`, thông tin đăng nhập Superset,
+`GEMINI_API_KEY` và `GEMINI_MODEL`. Mô hình Gemini hiện dùng `gemini-3.5-flash-lite`.
 
-Hiện hỗ trợ các native select filter của ba dashboard: khu vực, nguồn, loại phòng,
-bao gồm chọn nhiều giá trị, chọn loại trừ và xóa lựa chọn. Các kiểu lọc/phạm vi tùy
-chỉnh chưa hỗ trợ sẽ dừng nhận định kèm thông báo. Các biểu đồ nhật ký batch bị
-loại khỏi phạm vi native filter vẫn giữ phạm vi riêng, được ghi trong dữ liệu căn cứ.
-Truy vấn đạt giới hạn 10.000 tin sẽ yêu cầu thu hẹp phạm vi thay vì phân tích dữ liệu
-bị cắt. Chỉ số không có trường dữ liệu để tính được ghi `null`, không thay bằng 0.
-
-Chỉ gửi thống kê tổng hợp đến Gemini, không gửi mô tả tin đăng. Kết quả được lưu
-trong phiên theo báo cáo, số liệu, bộ lọc và mô hình; thay đổi phạm vi sẽ không hiện
-nhận định cũ. Cùng phạm vi được dùng lại kết quả đã lưu. Lỗi Gemini không tự lặp
-lượt gọi khi giao diện render lại; người dùng có thể nhấn nút để thử lại.
-Có thể tạo lại hoặc tải nhận định và số liệu dưới dạng Markdown.
-Lỗi kết nối, hết hạn mức, thiếu khóa hoặc phản hồi không đầy đủ được thông báo riêng;
-không hiển thị nhận định giả thay cho kết quả Gemini.
-
-Thiết lập biến môi trường `SUPERSET_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL` hoặc nhập
-trong **Cấu hình dịch vụ** ở thanh bên. Không lưu khóa vào mã nguồn. Mô hình mặc định
-là `gemini-2.5-flash`; có thể đổi theo mô hình tài khoản đang được cấp quyền.
-
-Khởi chạy từ thư mục nhóm để áp dụng giao diện sáng trong `.streamlit/config.toml`:
+Chạy từ thư mục nhóm sau khi cài dependency.
 
 ```powershell
-cd nhom11-65httt
-..\.venv\Scripts\python.exe -m streamlit run src/frontend/app.py
+python -m pip install -r src/frontend/requirements.txt
+python -m streamlit run src/frontend/app.py
 ```
 
-Superset cần chạy riêng và cho phép nhúng từ origin của giao diện. Với cấu hình
-hiện tại, origin được phép là `http://localhost:8501` và `http://127.0.0.1:8501`.
-Khi chưa cấu hình Embedded SDK, cổng báo cáo thông báo thiếu kết nối; không nhúng
-iframe không được giới hạn đúng đợt đang chọn ở sidebar.
-Kiểm tra `/health` chỉ xác nhận máy chủ phản hồi, không xác nhận quyền xem dashboard.
-
-### Bật đồng bộ bộ lọc Superset → Gemini
-
-1. Triển khai lại cấu hình `src/backend/bi/superset/superset_config.py` vào Superset
-   6.1.0 và khởi động lại dịch vụ. Cấu hình bật `EMBEDDED_SUPERSET`, guest role
-   `Gamma`, guest JWT secret riêng suy ra từ deployment secret và TTL 300 giây.
-   Có thể cung cấp `GUEST_TOKEN_JWT_SECRET` riêng ở môi trường triển khai.
-2. Trong môi trường máy chủ Streamlit, thiết lập `SUPERSET_USERNAME` và
-   `SUPERSET_PASSWORD` cho tài khoản dịch vụ có quyền đọc ba dashboard/dataset,
-   đọc CSRF token và `can_grant_guest_token`. Có thể dùng `SUPERSET_ACCESS_TOKEN`
-   thay thế; token này phải còn hiệu lực. Mật khẩu/access token không được gửi
-   xuống trình duyệt. Chỉ guest token ngắn hạn, giới hạn dashboard được truyền
-   cho Embedded SDK và được làm mới khi hết hạn.
-3. Bật chế độ Embed một lần cho ba dashboard bằng tài khoản có quyền cấu hình:
-
-   ```powershell
-   .\.venv\Scripts\python.exe nhom11-65httt/src/backend/bi/superset/configure_embedding.py --url http://localhost:8089 --user admin
-   ```
-
-   Script hỏi mật khẩu nếu chưa có `SUPERSET_PASSWORD`; giữ các origin đã cấu
-   hình và thêm `localhost:8501`, `127.0.0.1:8501`. Có thể truyền `--origin`
-   nhiều lần để chọn origin triển khai. Các origin khác còn phải được cho phép
-   trong CSP `frame-ancestors` của Superset.
-4. Khởi động lại Streamlit với các biến môi trường trên. Khi lọc dashboard,
-   phần nhận định hiển thị trạng thái đồng bộ và tự gọi Gemini khi có API key.
-
-Tệp `src/frontend/.env.example` liệt kê tên biến; ứng dụng không tự đọc tệp này.
-SDK được lưu trong `components/superset_bridge/vendor`, không tải từ CDN lúc chạy.
-
-Tham khảo API chính thức dùng trong tích hợp:
-[Superset Embedded SDK 6.1.0](https://github.com/apache/superset/blob/6.1.0/superset-embedded-sdk/src/index.ts),
-[cơ chế phát DataMask](https://github.com/apache/superset/blob/6.1.0/superset-frontend/src/embedded/index.tsx).
-
-Kiểm thử tab báo cáo, số liệu tổng hợp và các lỗi API (từ thư mục gốc kho mã):
+### Nhúng dashboard tổng hợp
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest nhom11-65httt/src/frontend/checks -q
-node nhom11-65httt/src/frontend/checks/test_filter_controller.cjs
+python src/backend/bi/superset/build_dashboards.py --mode cloud --batch-history --bootstrap --url http://localhost:8089 --user admin
+python src/backend/bi/superset/configure_embedding.py --url http://localhost:8089 --user admin --origin http://localhost:8501 --origin http://127.0.0.1:8501
 ```
+
+Script tạo một dashboard, ba tab và 30 chart, đồng thời hỗ trợ chuyển từ bộ ba
+Dashboard trước đây. Website lấy embedded UUID qua API, dùng guest token giới hạn đợt.
+Mã nhúng giữ `hideTab=false` để điều hướng nằm trong dashboard.
+
+Chi tiết xem [bàn giao Superset](../../docs/bi/ban_giao_superset.md),
+[hướng dẫn chatbot](../../docs/bi/chatbot_csv_chroma.md) và
+[cấu trúc mã nguồn hiện hành](../../docs/cau_truc_ma_nguon.md).
+Các mục kiến trúc và phân công phía dưới lưu thông tin bàn giao ban đầu của nhóm.
 
 ---
 

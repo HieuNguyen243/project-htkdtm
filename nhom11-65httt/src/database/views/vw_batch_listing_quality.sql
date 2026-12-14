@@ -1,4 +1,5 @@
-CREATE OR REPLACE VIEW analytics.vw_batch_listing_quality AS
+CREATE OR REPLACE VIEW analytics.vw_batch_listing_quality
+WITH (security_barrier = true, security_invoker = false) AS
 
 SELECT
     listing_id,
@@ -70,13 +71,31 @@ SELECT
             EPOCH FROM (NOW() - collected_at)
         ) / 3600,
         2
-    ) AS freshness_hours
+    ) AS freshness_hours,
+
+    CASE geo_confidence
+        WHEN 'confirmed' THEN 'Xác định chính xác'
+        WHEN 'approximate' THEN 'Vị trí gần đúng'
+        WHEN 'area_only' THEN 'Chỉ xác định khu vực'
+        ELSE 'Chưa rõ'
+    END AS geo_confidence_label,
+
+    CASE geo_confidence
+        WHEN 'confirmed' THEN 1
+        WHEN 'approximate' THEN 2
+        WHEN 'area_only' THEN 3
+        ELSE 4
+    END AS geo_confidence_order,
+
+    NOW() AS freshness_measured_at,
+    batch_no,
+    batch_label,
+    published_at,
+    publication_from,
+    publication_through
 
 FROM analytics.vw_listing_by_batch;
 
 
 COMMENT ON VIEW analytics.vw_batch_listing_quality IS
-'Phan tich du lieu thieu, trung lap va do moi du lieu';
-
-GRANT SELECT ON analytics.vw_batch_listing_quality
-TO bi_reader;
+'Q / D3: all price bases among published clean listings; suspected means duplicate_status=suspected. Freshness is hours since collection, measured at freshness_measured_at.';

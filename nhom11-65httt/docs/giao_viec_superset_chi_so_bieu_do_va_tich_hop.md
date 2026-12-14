@@ -2,10 +2,7 @@
 
 Ngày lập: **13/12/2026** · Dự án: **Observatory – Phân tích thị trường phòng trọ Hà Nội**.
 
-**Mục đích:** giao cho thành viên phụ trách BI và các thành viên phối hợp triển
-khai dashboard trên Apache Superset, kết nối Supabase PostgreSQL và nhúng vào
-giao diện hiện có. Đây là tài liệu yêu cầu và nghiệm thu; việc lập tài liệu không
-tạo dashboard, không chạy migration, không thay mã ứng dụng hoặc cấu hình dịch vụ.
+**Người nhận việc là một thành viên phụ trách toàn bộ Superset**, từ kết nối Supabase, xây dashboard đến nhúng vào ứng dụng, gửi dữ liệu cho AI và nghiệm thu trên hệ thống thật. Đây là đặc tả giao việc trước triển khai.
 
 Đọc cùng [Thiết kế CSDL Supabase và chuyển nguồn dữ liệu](thiet_ke_csdl_supabase_va_chuyen_nguon_du_lieu.md).
 Tài liệu CSDL quy định bảng raw/core/audit, điều kiện công bố đợt và việc thay
@@ -42,19 +39,16 @@ nhập hay khả năng chi trả thực tế của người thuê.
 
 ## 2. Phân công và thứ tự phối hợp
 
-Các tên dưới đây là vai trò để nhóm tự phân người, không phải tài khoản đã được tạo.
+Trong tài liệu này, **BI** chỉ một người phụ trách Superset, kể cả khi công việc nằm trong mã backend hoặc frontend.
 
-| Vai trò | Trách nhiệm | Đầu ra cần chuyển cho người phối hợp |
+| Vai trò | Trách nhiệm | Đầu ra |
 | --- | --- | --- |
-| DB/ETL | Nhập hai đợt, giữ raw và snapshot, công bố đợt; tạo view theo batch; cấp quyền đọc | Danh sách view/cột, mã đợt, số liệu đối soát, cách lấy kết nối reader |
-| BI/Superset – người nhận chính | Kết nối DB, cấu hình dataset/metric, xây 30 thành phần, native filter và Embed | Export, ID/UUID/filter map, ảnh dashboard, kết quả đối soát |
-| Backend/giao diện | Thay provider CSV bằng repository DB; sidebar dùng danh sách đợt từ DB; cấp guest token | Truy vấn theo batch, vòng đời bridge/token, trạng thái lỗi |
-| AI/chatbot | Nhận đúng tập dữ liệu và bộ lọc; tổng hợp Gemini; giới hạn truy xuất theo đợt | Hợp đồng context, cache, thông báo khi không phân tích được |
-| Kiểm thử | Chạy các ca đúng phạm vi, đúng số liệu, lỗi kết nối và quyền | Biên bản pass/fail cùng bằng chứng có thể lặp lại |
+| BI/Superset | Kết nối Superset với Supabase, tạo dataset/metric và 30 thành phần, cấu hình bộ lọc, guest token/RLS, nhúng, đọc DataMask, truy vấn theo phạm vi và tạo JSON gửi AI. Tự chạy các ca tích hợp và xác nhận dashboard nhúng trên môi trường thật. | Export, bảng ánh xạ ID, JSON theo từng trạng thái, đối soát biểu đồ–JSON và bằng chứng nghiệm thu |
+| DB/ETL | Nhập dữ liệu gốc và snapshot, công bố đợt, cung cấp view và quyền đọc | Danh sách view, mã đợt, phiên bản dữ liệu và số liệu chuẩn |
+| Giao diện chung | Sidebar lấy danh sách đợt đã công bố, chuyển đợt được chọn cho các phần của ứng dụng. Tab 2 đọc dữ liệu gốc theo đợt. | Mã đợt hiện hành và trạng thái đổi đợt |
+| AI/chatbot | Kiểm tra JSON, gọi Gemini, hiển thị nhận định, xử lý cache/lỗi và xây chatbot theo đợt | Kết quả kiểm thử độc lập bằng JSON mẫu, không cần truy cập Superset |
 
-Thứ tự: **DB sẵn sàng → dataset/metric → dashboard → Embed → đồng bộ bộ lọc/AI →
-nghiệm thu chung**. BI có thể chuẩn bị định nghĩa chart trước; chỉ xác nhận hoàn
-thành khi đã chạy trên database thật và được kiểm tra trong giao diện.
+Hai bên dùng chung [hợp đồng JSON và quy tắc đồng bộ](giao_viec_ai_gemini_chatbot_va_hop_dong_du_lieu.md). Người phụ trách AI có thể bắt đầu với ví dụ trong hợp đồng trong khi BI chuẩn bị dashboard.
 
 ## 3. Nguồn dữ liệu và hợp đồng dataset
 
@@ -396,11 +390,10 @@ Superset Embedded SDK nhúng dashboard vào ứng dụng và nhận guest token 
 không dùng tài khoản quản trị trong JavaScript trình duyệt.
 [Tài liệu Embedded SDK ở phiên bản 6.1.0](https://github.com/apache/superset/blob/6.1.0/superset-embedded-sdk/README.md).
 
-### 10.3. Việc của backend/giao diện
+### 10.3. Tích hợp nhúng và cấp token do BI phụ trách
 
-- Sidebar lấy danh sách đợt đã công bố từ Supabase, mặc định mới nhất cho phiên mới.
-  Thay BatchProvider/đọc catalog CSV theo lộ trình tài liệu CSDL; kết nối Superset
-  thành công chưa tự làm phần này chuyển sang DB.
+Sidebar cung cấp mã đợt đã công bố. BI tiếp nhận mã đợt đó ở phần tích hợp Superset và thực hiện các bước dưới đây.
+
 - Giữ ba slug hiện có trong `src/frontend/config.py`, lấy metadata dashboard và
   dataset từ API. Phân biệt ID số với embedded UUID.
 - Cấp guest token với resource là dashboard UUID và RLS:
@@ -417,66 +410,30 @@ batch_id = '<batch_id đã xác thực>' AND data_origin = 'real'
 - Nếu Embed hoặc cấp token lỗi, thông báo rõ; không thay bằng iframe đăng nhập
   thông thường có thể hiển thị dữ liệu ngoài phạm vi đợt.
 
-### 10.4. Việc đồng bộ bộ lọc → nhận định AI
+### 10.4. Từ bộ lọc Superset đến nhận định Gemini
 
 ```mermaid
 sequenceDiagram
-    participant U as Người dùng
-    participant F as Giao diện / Backend
-    participant S as Superset
-    participant D as Supabase PostgreSQL
-    participant G as Gemini
-    U->>F: Chọn đợt ở sidebar
-    F->>D: Đọc metadata đợt đã công bố
-    F->>S: Lấy guest token giới hạn dashboard và batch
-    F->>S: Nhúng dashboard bằng Embedded SDK
-    U->>S: Lọc quận / nguồn / loại phòng
-    S-->>F: DataMask của bộ lọc đã áp dụng
-    F->>S: Query dữ liệu tham chiếu bằng cùng guest token
-    S->>D: SELECT cùng batch, điều kiện cơ sở và native filter
-    D-->>S: Dữ liệu khớp phạm vi
-    S-->>F: Kết quả query
-    F->>F: Tính thống kê và fingerprint phạm vi
-    F->>G: Thống kê tổng hợp, cỡ mẫu và giới hạn dữ liệu
-    G-->>F: Nhận định theo số liệu
-    F-->>U: Hiển thị nhận định dưới dashboard
+    participant U as Người xem dashboard
+    participant S as Dashboard Superset
+    participant B as Phần tích hợp do BI phụ trách
+    participant A as Phần nhận định AI
+    U->>S: Áp dụng hoặc xóa bộ lọc
+    S-->>B: DataMask hiện hành
+    B->>S: Truy vấn theo đợt và bộ lọc với quyền guest
+    S-->>B: Kết quả từ view Supabase
+    B->>A: AnalysisContext kèm scope_revision
+    A-->>U: Nhận định hoặc trạng thái của đúng phạm vi đang xem
 ```
 
-Hành vi phải giữ:
+1. Khi mở tab 1, BI tạo JSON từ view Supabase của dashboard trong đợt đã chọn. Khi chưa thao tác Superset, người dùng có thể áp dụng bộ lọc riêng cho nhận định. Hai phạm vi này có mode tương ứng là `batch_default` và `manual`.
+2. Khi người dùng áp dụng native filter, BI nhận DataMask qua component nhúng, đọc bộ lọc đang có hiệu lực và truy vấn cùng guest token, dataset, điều kiện cơ sở và đợt như chart tham chiếu. Gom các thay đổi nhanh để xử lý lựa chọn cuối.
+3. BI gửi JSON với mode `superset`, số mẫu, các thống kê, nguồn và giới hạn. Người phụ trách AI kiểm tra JSON, dùng cache hợp lệ hoặc gọi Gemini và hiển thị kết quả cho đúng revision. Nếu truy vấn lỗi, bộ lọc chưa hỗ trợ hoặc tập dữ liệu bị cắt, BI gửi trạng thái tương ứng để giao diện báo đúng lý do.
+4. Xóa hết native filter vẫn giữ mode `superset`. Đổi đợt hoặc dashboard bắt đầu lại ở `batch_default`. Loại bỏ phản hồi từ phạm vi đã thay đổi. Chatbot và tab 2 dùng chung đợt sidebar và có điều kiện tra cứu riêng.
 
-1. Lần đầu chưa thao tác Superset: người dùng có thể dùng bộ lọc riêng của phần
-   nhận định trong batch đang chọn.
-2. Sau lần áp dụng native filter đầu tiên: AI tự cập nhật theo Superset. Xóa filter
-   vẫn giữ chế độ này, phân tích toàn bộ phạm vi mặc định của batch/dashboard.
-3. Lấy thống kê từ query dùng **cùng guest token**, cùng dataset, cùng predicate
-   mặc định với chart tham chiếu; không query bằng quyền quản trị rộng hơn.
-4. Chỉ tạo lại khi phạm vi thực đổi. Gom các thay đổi gần nhau, tránh gọi nhiều
-   lần; code hiện gom khoảng 850 ms và kiểm tra thêm DataMask định kỳ.
-5. Cache theo batch, dashboard, điều kiện lọc, phiên bản dữ liệu, model và prompt;
-   cùng phạm vi có thể dùng kết quả cũ hợp lệ. Lỗi API không tự lặp liên tục.
-6. Query lỗi, filter không hỗ trợ hoặc đạt giới hạn 10.000 dòng của luồng AI hiện
-   tại: dừng, báo rõ và yêu cầu thu hẹp phạm vi; không phân tích tập bị cắt hoặc
-   chuyển sang CSV/tập toàn đợt để thay thế.
+**D3.** BI đối soát các cờ chất lượng trên Q với định nghĩa biểu đồ và chỉ gửi metric đã xác nhận. Nếu gửi số liệu nhật ký nhập, BI đọc B bằng cùng guest token, giữ giới hạn đợt và ghi phạm vi toàn đợt trong `batch_audit`. Phần AI chỉ diễn giải metric được cung cấp. Luồng hiện có chưa tự đưa toàn bộ trường Q và số liệu B vào nhận định.
 
-SDK phiên bản được dự án tham chiếu có cơ chế DataMask; cần kiểm tra đúng API
-đang dùng khi thay SDK/Superset.
-[Mã nguồn Embedded SDK 6.1.0](https://github.com/apache/superset/blob/6.1.0/superset-embedded-sdk/src/index.ts).
-
-**Giới hạn của nhận định D3 cần bàn giao rõ:** code AI hiện tổng hợp tin từ Q,
-chưa tự truy vấn dataset B để nhận xét chỉ số nhập liệu. Không được nói AI đã
-phân tích D3.04/05/09/10 chỉ vì chúng hiển thị trên dashboard. Nếu bổ sung các
-nhận xét đó, backend phải query B bằng cùng guest token/batch và gửi thống kê
-audit riêng, ghi rõ không chịu native filter quận/nguồn/loại phòng.
-
-Tương tự, các trường Q như missing_address/missing_district/freshness không phải
-tất cả đã được đưa vào context AI hiện tại. Thành viên AI cần lập bảng metric
-được hỗ trợ, bổ sung cột/aggregate được phép nếu cần và kiểm thử; metric chưa
-có dữ liệu căn cứ phải ghi chưa hỗ trợ, không suy ra bằng 0. Định nghĩa cờ nghi
-trùng trong nhận định phải khớp D3.03 khi trình bày là cùng một chỉ số.
-
-Chatbot và tab 2 cùng dùng batch sidebar; native filter Superset chỉ tự đồng bộ
-sang nhận định dưới dashboard trong phạm vi bàn giao này. Không mặc định rằng
-chúng cũng đã lọc chatbot hoặc tab dữ liệu gốc.
+Ví dụ JSON, kiểu dữ liệu, xử lý tập rỗng/lỗi và các ca đổi phạm vi được quy định tại [hợp đồng AnalysisContext](giao_viec_ai_gemini_chatbot_va_hop_dong_du_lieu.md). API dùng để quan sát DataMask cần đối chiếu với phiên bản SDK triển khai. [Embedded SDK 6.1.0](https://github.com/apache/superset/blob/6.1.0/superset-embedded-sdk/src/index.ts).
 
 ### 10.5. Cấu hình và mã nguồn dùng để triển khai
 
@@ -572,28 +529,30 @@ làm rejected_rows của importer nếu dòng đó không hề được đưa v�
 
 ## 12. Bộ ca nghiệm thu bắt buộc
 
-| Mã | Thao tác/điều kiện | Kết quả cần đạt | Người kiểm tra chính |
-| --- | --- | --- | --- |
-| AT01 | Mở phiên web mới khi cả hai đợt đã công bố | Sidebar chọn đợt 2; D1/D2 tham chiếu 106, D3 tham chiếu 110; tab raw 111 | Giao diện + QA |
-| AT02 | Chọn đợt 1 | D1/D2=650, D3=672; tab raw=698; tên đợt và guest token đổi đúng | BI + QA |
-| AT03 | D1 đợt 2, chưa lọc | Median 3.500.000, P25 2.800.000, P75 4.387.500; đối chiếu query SQL | BI |
-| AT04 | D2 đợt 2, chưa lọc | 42/106 đáp ứng 3 triệu ≈39,62%; không dùng 42/110 hoặc 42/111 | BI |
-| AT05 | D1 đợt 2 chọn Cầu Giấy | Tham chiếu còn 33 tin; query AI cùng batch/quận/cơ sở giá và cùng số mẫu | BI + AI |
-| AT06 | Chọn nhiều quận, thêm nguồn và loại phòng | IN trong từng filter, AND giữa các filter; kiểm bằng query có cùng predicate | BI + backend |
-| AT07 | Sau AT05 xóa tất cả native filter | D1 trở về 106 tin đợt 2; AI vẫn tự động theo Superset, không dùng đợt 1 hoặc CSV | Backend + AI |
-| AT08 | Đổi đợt khi đang có filter và hội thoại | Không giữ query/token/ngữ cảnh chat cũ; dữ liệu của đợt được chọn nhất quán | Backend + QA |
-| AT09 | D3 lọc quận/nguồn/loại phòng | Chart Q thay đổi; chart B giữ toàn đợt và có caption giải thích; RLS batch vẫn hiệu lực | BI |
-| AT10 | Scope không có kết quả | Count=0, median/tỷ lệ=Chưa có dữ liệu; không gọi Gemini với số liệu giả | BI + AI |
-| AT11 | Chặn kết nối Supabase hoặc API Superset | Có thông báo lỗi; không fallback CSV, không trình bày 0 như query thành công | Backend |
-| AT12 | Guest token hết hạn khi người dùng vẫn xem trang | Token được làm mới, batch giữ nguyên; không lặp gọi API vô hạn | Backend |
-| AT13 | Filter hoặc query AI không được hỗ trợ/đạt 10.000 dòng | Nhận định dừng kèm hướng dẫn; không phân tích một phần dữ liệu | AI + QA |
-| AT14 | Query/chart ngân sách tại giá đúng 3 triệu | Đáp ứng ngưỡng 3 triệu; thuộc khoảng 3–<4 triệu ở biểu đồ phân bố | BI |
-| AT15 | So D1.06 với query từng rent/area | Median đơn giá đúng; không dùng tỷ lệ của hai median; đợt 1 có 649 mẫu | BI |
-| AT16 | Mở D3.08 và refresh sau khi cache hết hạn | Tuổi dữ liệu thay đổi theo cùng mốc đo; đơn vị giờ, không gọi là ngày đăng | BI |
-| AT17 | Truy cập qua guest, thử đổi/thêm bộ lọc batch trong request | Dữ liệu vẫn bị RLS giới hạn vào batch được backend cấp, hoặc query bị từ chối | Backend + QA |
-| AT18 | Chạy truy vấn với role reader, kiểm tra trình duyệt | Chỉ đọc view; không có mật khẩu DB/service token trong dữ liệu gửi xuống | DB + QA |
-| AT19 | Export rồi import dashboard trên môi trường kiểm thử | Đủ dataset/metric/chart/filter; cập nhật mapping ID/UUID; nhúng lại được | BI |
-| AT20 | Có batch processing/failed/chưa công bố mới hơn | Không thay đợt mặc định hiện hành; không hiển thị dữ liệu chưa công bố | DB + giao diện |
+BI tự chạy AT01–AT20 trên môi trường tích hợp và bàn giao bằng chứng. Người phụ trách AI tái hiện hành vi nhận định bằng JSON ghi nhận từ các ca này.
+
+| Mã | Thao tác/điều kiện | Kết quả cần đạt |
+| --- | --- | --- |
+| AT01 | Mở phiên web mới khi cả hai đợt đã công bố | Sidebar chọn đợt 2; D1/D2 tham chiếu 106, D3 tham chiếu 110; tab raw 111 |
+| AT02 | Chọn đợt 1 | D1/D2=650, D3=672; tab raw=698; tên đợt và guest token đổi đúng |
+| AT03 | D1 đợt 2, chưa lọc | Median 3.500.000, P25 2.800.000, P75 4.387.500; đối chiếu query SQL |
+| AT04 | D2 đợt 2, chưa lọc | 42/106 đáp ứng 3 triệu ≈39,62%; không dùng 42/110 hoặc 42/111 |
+| AT05 | D1 đợt 2 chọn Cầu Giấy | Tham chiếu còn 33 tin; query AI cùng batch/quận/cơ sở giá và cùng số mẫu |
+| AT06 | Chọn nhiều quận, thêm nguồn và loại phòng | IN trong từng filter, AND giữa các filter; kiểm bằng query có cùng predicate |
+| AT07 | Sau AT05 xóa tất cả native filter | D1 trở về 106 tin đợt 2; AI vẫn tự động theo Superset, không dùng đợt 1 hoặc CSV |
+| AT08 | Đổi đợt khi đang có filter và hội thoại | Không giữ query/token/ngữ cảnh chat cũ; dữ liệu của đợt được chọn nhất quán |
+| AT09 | D3 lọc quận/nguồn/loại phòng | Chart Q thay đổi; chart B giữ toàn đợt và có caption giải thích; RLS batch vẫn hiệu lực |
+| AT10 | Scope không có kết quả | Count=0, median/tỷ lệ=Chưa có dữ liệu; không gọi Gemini với số liệu giả |
+| AT11 | Chặn kết nối Supabase hoặc API Superset | Có thông báo lỗi; không fallback CSV, không trình bày 0 như query thành công |
+| AT12 | Guest token hết hạn khi người dùng vẫn xem trang | Token được làm mới, batch giữ nguyên; không lặp gọi API vô hạn |
+| AT13 | Filter hoặc query AI không được hỗ trợ/đạt 10.000 dòng | Nhận định dừng kèm hướng dẫn; không phân tích một phần dữ liệu |
+| AT14 | Query/chart ngân sách tại giá đúng 3 triệu | Đáp ứng ngưỡng 3 triệu; thuộc khoảng 3–<4 triệu ở biểu đồ phân bố |
+| AT15 | So D1.06 với query từng rent/area | Median đơn giá đúng; không dùng tỷ lệ của hai median; đợt 1 có 649 mẫu |
+| AT16 | Mở D3.08 và refresh sau khi cache hết hạn | Tuổi dữ liệu thay đổi theo cùng mốc đo; đơn vị giờ, không gọi là ngày đăng |
+| AT17 | Truy cập qua guest, thử đổi/thêm bộ lọc batch trong request | Dữ liệu vẫn bị RLS giới hạn vào batch được backend cấp, hoặc query bị từ chối |
+| AT18 | Chạy truy vấn với role reader, kiểm tra trình duyệt | Chỉ đọc view; không có mật khẩu DB/service token trong dữ liệu gửi xuống |
+| AT19 | Export rồi import dashboard trên môi trường kiểm thử | Đủ dataset/metric/chart/filter; cập nhật mapping ID/UUID; nhúng lại được |
+| AT20 | Có batch processing/failed/chưa công bố mới hơn | Không thay đợt mặc định hiện hành; không hiển thị dữ liệu chưa công bố |
 
 Ca dữ liệu biên như giá NULL, diện tích NULL, số mẫu bằng 0, giá đúng ngưỡng có
 thể dùng fixture riêng trên môi trường kiểm thử; không chèn dữ liệu thử vào các
@@ -626,7 +585,8 @@ Nếu làm báo cáo tuần/tháng ở bước tiếp theo, cần đặc tả ri
 - [ ] Số liệu đối chiếu đợt 1/2 đạt yêu cầu; giải thích được raw khác sạch khác room.
 - [ ] Native filter, anchor chart, mapping ID/UUID được ghi rõ.
 - [ ] Dashboard nhúng trong tab 1; đổi đợt và làm mới token hoạt động đúng.
-- [ ] AI nhận đúng phạm vi sau khi lọc/xóa filter; metric chưa hỗ trợ được công bố rõ.
+- [ ] BI bàn giao JSON đã đối soát cho các trạng thái ở mục 5 của hợp đồng, gồm mẫu lọc và mẫu xóa lọc.
+- [ ] BI xác nhận nhận định trong giao diện khớp số liệu biểu đồ và đợt hiện hành khi kiểm tra nhúng thật.
 - [ ] Nguồn dữ liệu giao diện đã chuyển sang DB theo tài liệu CSDL, hoặc đánh dấu
   đầu việc còn thiếu và người phụ trách; không báo hoàn thành chỉ vì Superset đọc DB.
 - [ ] Có export/import tái lập được, cấu hình mẫu không chứa bí mật và biên bản AT01–AT20.

@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "catalog_sha256": "26d9f19e9218a21495793888e8be218722c12901d6b5dad75c36181b5f78adeb",
+  "batches": {
+    "batch_202611_01_real": {
+      "listings.csv": "393bc12cd316194d514fd73553206fad2d54daaf9cdcfd79e3d1afe89b31256f",
+      "listings_all.csv": "2bc4c54d0518b5e1cceca8f0d00526afa372e7bba35feb02b5940caf68e4199d",
+      "manifest.json": "4b9cbf2d42e41b6a14c5d352ecf247a8ce681b3a1c2c729087d49ef08393d066",
+      "raw/mixstay_rooms.csv": "8f4822f292f3b20f21f6f8c84e2f32b9586dc49d94b629b90780890e190a2153",
+      "raw/muaban_rooms.csv": "ed98641167e10d5f38f77f2e622349214983efdf27b3ac1d2ea9ba63d2a0cebb",
+      "raw/phongtro123_rooms.csv": "a5c3ff5915b8dc57df87bfda9e3e07ae4e67a08343d7fd9b6baf24dd3b649d2c",
+      "raw/thuephongtro_rooms_historical.csv": "b2b74004e9a5d83e1c947c34e48b75c110b717da6672db19544a420db3912819",
+      "records_to_review.csv": "4c1a9bf20aa1bd0a8f3ce27001ea10bc216098402e67e612d04d2599820001dd"
+    },
+    "batch_202612_02_real": {
+      "crawl_report.json": "4491ebe482d8f4b4102dee937e93ffb5fcaeb22c113fa471a205f971874e920e",
+      "incoming/mixstay_events.jsonl": "e1e287b684618668411cb95b9f369cbf97f001fa3e510375b316ab15da85450f",
+      "incoming/mixstay_excluded.csv": "097154afb08a1ae29c4f0e7a278357e40de87ff79782fa5ebae73613eaf06fae",
+      "incoming/mixstay_report.json": "3415020f970362c0398ed5badbe3b62c04c18ccfa1dc55a717b3a5aa3ae9140f",
+      "incoming/muaban_events.jsonl": "a091e202d85bb2ebfd3aaa7767a555c3b88426a63e2399308900f5b6d9c85b9d",
+      "incoming/muaban_report.json": "7185520b3e454f45ac9a5cbce430daf2ee3d3955dcad790290dcd4a697bad341",
+      "incoming/phongtro123_events.jsonl": "f650a0a4831f03cbb5eefb40a7efd90f488b64e9093447b84cfde1fd81125207",
+      "incoming/phongtro123_excluded.csv": "d3eebdfedcb3dd88dedc9b225339fb909d0a7df475abc7732acc152ac8942385",
+      "incoming/phongtro123_report.json": "0fa9163749164e66a17e811b8d3113992be1189ef0d92220f406dcb4bcd838a2",
+      "listings.csv": "08a21a1dae67b568193c2f8e4028195d2cdce5ee529e4a6a88289a380d0a7e4b",
+      "listings_all.csv": "103cc7f9d6cbfd3d356761f463ce1cbeed427d3b1f1843fa3c262acedd8ffbc8",
+      "manifest.json": "fa953f001e0527f811130077ef37a88df8b1a5fc4207a70d7b81520136b2a869",
+      "raw/muaban_rooms.csv": "f52623669c9d3f4672748be57548de0c970d6299b5deb56b85a83e6ba6ace12d",
+      "raw/phongtro123_rooms.csv": "a3438d9bc14101ffb06307d454308c460eb4e11d5135c16671a52c3d211fbe85",
+      "records_to_review.csv": "4c1a9bf20aa1bd0a8f3ce27001ea10bc216098402e67e612d04d2599820001dd"
+    }
+  }
+}

@@ -73,3 +73,7 @@ Thumbs.db
 
 # Downloaded source-page samples may include third-party browser API keys.
 /nhom11-65httt/data/batches/*/evidence/*.html
+
+# Generated development reports and test caches
+.pytest_cache/
+/nhom11-65httt/.runtime/

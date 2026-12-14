@@ -1,4 +1,5 @@
-CREATE OR REPLACE VIEW analytics.vw_import_batch_quality AS
+CREATE OR REPLACE VIEW analytics.vw_import_batch_quality
+WITH (security_barrier = true, security_invoker = false) AS
 
 WITH issue_summary AS (
 
@@ -45,16 +46,23 @@ SELECT
         AS error_count,
 
     COALESCE(i.warning_count, 0)
-        AS warning_count
+        AS warning_count,
+
+    b.batch_no,
+    b.label AS batch_label,
+    b.published_at,
+    1.0 * b.accepted_rows / NULLIF(b.total_rows, 0) AS acceptance_ratio,
+    'whole_batch'::TEXT AS audit_scope,
+    'Toàn đợt – không theo bộ lọc khu vực/nguồn/loại phòng'::TEXT AS audit_scope_label
 
 FROM audit.ingest_batch b
+
+JOIN analytics.vw_available_batches available
+    ON available.batch_id = b.batch_id
 
 LEFT JOIN issue_summary i
     ON b.batch_id = i.batch_id;
 
 
 COMMENT ON VIEW analytics.vw_import_batch_quality IS
-'Thong ke chat luong nhap du lieu theo batch';
-
-GRANT SELECT ON analytics.vw_import_batch_quality
-TO bi_reader;
+'B / D3: exactly one row per published real batch, no join to listing grain. acceptance_rate is 0-100; acceptance_ratio is 0-1. Exclude this dataset from district/source/room filters.';
