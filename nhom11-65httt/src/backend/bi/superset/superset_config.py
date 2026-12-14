@@ -33,6 +33,7 @@ GUEST_TOKEN_JWT_SECRET = os.environ.get("GUEST_TOKEN_JWT_SECRET") or hashlib.sha
 ).hexdigest()
 GUEST_TOKEN_JWT_EXP_SECONDS = 300
 GUEST_ROLE_NAME = "Gamma"
+GUEST_TOKEN_JWT_AUDIENCE = os.environ.get("GUEST_TOKEN_JWT_AUDIENCE") or "http://localhost:8091"
 
 LANGUAGES = {
     "en": {

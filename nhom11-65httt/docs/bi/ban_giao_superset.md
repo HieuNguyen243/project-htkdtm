@@ -312,6 +312,9 @@ File [`superset_config.py`](../../src/backend/bi/superset/superset_config.py) đ
 `EMBEDDED_SUPERSET=True`, guest token 300 giây, `GUEST_ROLE_NAME='Gamma'` và CSP
 cho website local. Với dịch vụ Superset có sẵn, đưa các thiết lập tương ứng vào
 cấu hình đang được dịch vụ đó sử dụng rồi khởi động lại.
+`GUEST_TOKEN_JWT_AUDIENCE` phải trùng URL Superset mà website dùng trong
+`SUPERSET_URL` (gồm scheme, hostname và port); không dùng địa chỉ nội bộ của
+container như `http://0.0.0.0:8080/`.
 
 `Gamma` ở đây là vai trò xem dashboard của cơ chế guest trên Superset. Kiểm tra
 vai trò này có quyền xem các dataset cần dùng. Tài khoản quản trị Superset dùng

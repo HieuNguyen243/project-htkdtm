@@ -26,6 +26,7 @@ services:
       SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?Required}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?Required}
+      GUEST_TOKEN_JWT_AUDIENCE: ${GUEST_TOKEN_JWT_AUDIENCE:-http://localhost:8089}
     ports:
       - "127.0.0.1:8089:8088"
     volumes:
