@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from html import escape
 import json
 from zoneinfo import ZoneInfo
 
@@ -66,6 +67,7 @@ def _render_dashboard(base_url: str, dashboard: dict[str, str], batch_id: str | 
     with st.container(border=True, key="report_dashboard"):
         heading, action = st.columns([4, 1], vertical_alignment="center")
         with heading:
+            st.markdown('<div class="report-section-label">DASHBOARD BI · APACHE SUPERSET</div>', unsafe_allow_html=True)
             st.subheader(dashboard["title"])
             st.caption(dashboard["description"])
         valid_url = is_safe_http_url(base_url)
@@ -82,15 +84,15 @@ def _render_dashboard(base_url: str, dashboard: dict[str, str], batch_id: str | 
         if not online:
             st.html('''<div class="report-offline"><span class="report-offline-icon">▥</span>
                 <h3>Chưa kết nối được máy chủ báo cáo</h3>
-                <p>Dashboard sẽ hiển thị tại đây khi Apache Superset sẵn sàng.</p></div>''')
-            retry, _ = st.columns([1, 3])
+                <p>Dashboard tương tác (Giá thuê · Khả năng chi trả · Chất lượng dữ liệu) sẽ hiển thị khi Apache Superset sẵn sàng.</p></div>''')
+            retry, support_col = st.columns([1.2, 2.8], vertical_alignment="center")
             if retry.button("Kiểm tra lại kết nối", icon=":material/refresh:", width="stretch"):
                 superset_available.clear()
                 st.rerun()
-            with st.expander("Hỗ trợ kết nối báo cáo"):
-                st.write("Kiểm tra địa chỉ Superset trong Cấu hình dịch vụ. Nếu cần đăng nhập, hãy mở báo cáo toàn màn hình và đăng nhập trước.")
-                st.caption("Máy chủ Superset cần cho phép nhúng từ địa chỉ của cổng báo cáo. Kiểm tra kết nối phía máy chủ không xác nhận được quyền xem dashboard.")
-                force_embed = st.checkbox("Thử nhúng trực tiếp trong trình duyệt", key="report_force_embed")
+            with support_col:
+                with st.expander("Hỗ trợ kết nối báo cáo"):
+                    st.write("Kiểm tra địa chỉ Superset trong Cấu hình dịch vụ. Nếu cần đăng nhập, hãy mở báo cáo toàn màn hình trước.")
+                    force_embed = st.checkbox("Thử nhúng trực tiếp trong trình duyệt", key="report_force_embed")
         if online or force_embed:
             if sync_configured():
                 _render_synced_embed(base_url, dashboard, instance, state, batch_id)
@@ -105,7 +107,7 @@ def _render_dashboard(base_url: str, dashboard: dict[str, str], batch_id: str | 
                 else:
                     components.iframe(url + "?standalone=1", height=820, scrolling=True)
             with st.expander("Dashboard trống hoặc yêu cầu đăng nhập?"):
-                st.write("Mở toàn màn hình để xác nhận quyền truy cập. Nếu báo cáo vẫn không nhúng được, kiểm tra cấu hình cho phép nhúng trên máy chủ Superset.")
+                st.write("Mở toàn màn hình để xác nhận quyền truy cập và kiểm tra cấu hình cho phép nhúng trên máy chủ Superset.")
     return None
 
 
@@ -139,9 +141,11 @@ def _render_commentary(rows: list[dict], dashboard: dict[str, str], source_label
                        batch_scope: dict | None = None, batch_audit: dict | None = None) -> None:
     with st.container(border=True, key="report_commentary"):
         title, badge = st.columns([4, 1], vertical_alignment="center")
-        title.subheader("Nhận định thị trường")
+        with title:
+            st.subheader("Nhận định thị trường")
+            st.caption("Tổng hợp xu hướng giá thuê, so sánh khu vực và giới hạn dữ liệu từ số liệu thực tế.")
         badge.markdown('<div class="report-ai-badge">✦ &nbsp; GEMINI AI</div>', unsafe_allow_html=True)
-        st.caption("Diễn giải số liệu thu thập, so sánh khu vực và chỉ ra giới hạn của dữ liệu.")
+
         selected, filters = _scope_controls(rows)
         context = build_report_context(selected, "Nhận định thị trường phòng trọ", filters, source_label)
         if batch_audit:
@@ -149,23 +153,28 @@ def _render_commentary(rows: list[dict], dashboard: dict[str, str], source_label
         scope_text = [ROOM_TYPES.get(v, PRICE_BASIS_LABELS.get(v, v)) for v in filters.values() if v != "Tất cả"]
         if batch_scope:
             context.update(batch_scope)
-            st.caption(f"Phạm vi cố định: {batch_scope['batch_label']}")
-        if context.get("batch_audit"):
-            st.caption("Nhật ký nhập: toàn đợt, không theo bộ lọc khu vực/nguồn/loại phòng.")
         period = context["collection_period"]
         sample_size = context["sample_size"]
-        st.markdown(f"**{sample_size:,} tin trong phạm vi** · " + " · ".join(scope_text))
+
+        scope_suffix = (" · " + " · ".join(scope_text)) if scope_text else ""
+        st.markdown(f"**{sample_size:,} tin trong phạm vi**{scope_suffix}")
+
+        chips: list[str] = []
+        if batch_scope:
+            chips.append(f'<span class="scope-chip"><strong>Đợt:</strong> {escape(str(batch_scope["batch_label"]))}</span>')
         if period["from"]:
-            st.caption(f"Thời gian thu thập: {period['from']} → {period['to']} · Nguồn số liệu: {source_label}")
-        st.caption("Bộ lọc này chỉ áp dụng cho nhận định AI.")
+            chips.append(f'<span class="scope-chip"><strong>Thu thập:</strong> {escape(str(period["from"]))} → {escape(str(period["to"]))}</span>')
+        chips.append(f'<span class="scope-chip"><strong>Nguồn:</strong> {escape(str(source_label))}</span>')
+        if context.get("batch_audit"):
+            chips.append('<span class="scope-chip">Nhật ký nhập toàn đợt</span>')
+        st.html(f'<div class="scope-chips">{"".join(chips)}</div>')
 
         fingerprint = report_fingerprint(context, model)
         cache = st.session_state.setdefault("market_report_cache", {})
         stored = cache.get(fingerprint)
         attempts = st.session_state.setdefault("market_report_attempts", {})
         has_key = bool(api_key.strip())
-        if not has_key:
-            st.caption("Thiết lập Gemini API Key trong Cấu hình dịch vụ để tạo nhận định.")
+
         if not sample_size:
             st.warning("Chưa có dữ liệu trong phạm vi này. Hãy thay đổi khu vực, loại phòng hoặc nguồn thu thập.")
 
@@ -173,7 +182,11 @@ def _render_commentary(rows: list[dict], dashboard: dict[str, str], source_label
         clicked = action.button("Tạo lại nhận định" if stored else "Tạo nhận định", type="primary",
                                 icon=":material/auto_awesome:", width="stretch",
                                 disabled=not sample_size or not has_key, key="generate_market_report")
-        hint.caption("Kết quả được lưu trong phiên theo báo cáo, phạm vi dữ liệu và mô hình.")
+        if not has_key:
+            hint.caption("Thiết lập Gemini API Key trong Cấu hình dịch vụ (sidebar) để kích hoạt tạo nhận định.")
+        else:
+            hint.caption("Phạm vi lọc chỉ áp dụng cho nhận định AI và được lưu trong phiên.")
+
         if clicked:
             attempts[fingerprint] = None
             while len(attempts) > 100:
@@ -191,25 +204,40 @@ def _render_commentary(rows: list[dict], dashboard: dict[str, str], source_label
             st.error(attempts[fingerprint])
 
         if stored:
-            st.caption(f"Tạo lúc {stored['created_at']} · {model} · Nhận định AI cần được đối chiếu với số liệu nguồn.")
+            st.html(
+                f'<div class="ai-meta-line">✦ Cập nhật {escape(stored["created_at"])} · Mô hình <strong>{escape(model)}</strong> · Đối chiếu số liệu nguồn</div>'
+            )
             result = stored["result"]
-            st.markdown(result["summary"])
-            left, right = st.columns(2, gap="large")
+            with st.container(border=True, key="report_summary_box"):
+                st.markdown(result["summary"])
+            left, right = st.columns(2, gap="medium")
             for column, keys in ((left, ("key_findings", "regional_comparison")), (right, ("budget_analysis", "data_limitations"))):
                 with column:
                     for key in keys:
-                        st.markdown(f"#### {REPORT_SECTIONS[key]}")
-                        for item in result[key]:
-                            st.markdown(f"- {item}")
-            st.download_button("Tải nhận định & số liệu", _export_report(result, context, stored["created_at"], model),
-                               file_name=f"nhan_dinh_{dashboard['slug']}.md", mime="text/markdown", icon=":material/download:")
+                        with st.container(border=True, key=f"report_sec_{key}"):
+                            st.markdown(f"#### {REPORT_SECTIONS[key]}")
+                            for item in result[key]:
+                                st.markdown(f"- {item}")
+            dl_col, raw_col = st.columns([1.3, 2.7], vertical_alignment="top")
+            with dl_col:
+                st.download_button(
+                    "Tải nhận định & số liệu",
+                    _export_report(result, context, stored["created_at"], model),
+                    file_name=f"nhan_dinh_{dashboard['slug']}.md",
+                    mime="text/markdown",
+                    icon=":material/download:",
+                    width="stretch",
+                )
+            with raw_col:
+                with st.expander("Số liệu làm căn cứ cho nhận định"):
+                    st.caption("Dữ liệu tổng hợp tính từ đúng bản ghi trong phạm vi đã chọn; giá theo phòng và theo người tách riêng.")
+                    st.json(context, expanded=False)
         else:
             st.html('''<div class="report-ai-empty"><div>✦</div><h4>Số liệu thành nhận định</h4>
-                <p>Chọn phạm vi và tạo nhận định để xem điểm nổi bật,<br>so sánh khu vực và các lưu ý khi đọc báo cáo.</p></div>''')
-        with st.expander("Số liệu làm căn cứ cho nhận định"):
-            st.caption("Dữ liệu tổng hợp được tính từ đúng các bản ghi trong phạm vi đã chọn. Giá theo phòng và theo người được thống kê riêng.")
-            st.json(context, expanded=False)
-        st.caption("Tin đăng phản ánh nguồn cung chào thuê. Kết luận về nhu cầu thực tế hoặc xu hướng thời gian cần thêm dữ liệu phù hợp.")
+                <p>Chọn phạm vi và nhấn <strong>Tạo nhận định</strong> để xem điểm nổi bật, so sánh khu vực và lưu ý dữ liệu.</p></div>''')
+            with st.expander("Số liệu làm căn cứ cho nhận định"):
+                st.caption("Dữ liệu tổng hợp tính từ đúng bản ghi trong phạm vi đã chọn; giá theo phòng và theo người tách riêng.")
+                st.json(context, expanded=False)
 
 
 def render_bi_view(provider: BatchProvider, default_url: str = DEFAULT_SUPERSET_URL,

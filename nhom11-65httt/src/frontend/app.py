@@ -44,21 +44,28 @@ def main() -> None:
         st.error("Cấu hình hoặc danh sách đợt không hợp lệ. Kiểm tra nguồn dữ liệu đã chọn.")
         st.stop()
     with st.sidebar:
-        st.html('<div class="portal-brand"><span class="portal-brand-mark">▥</span><div>OBSERVATORY<small>RENTAL MARKET INTELLIGENCE</small></div></div>')
-        st.caption("CỔNG BÁO CÁO · NHÓM 11")
-        st.markdown("### Thị trường phòng trọ\nHà Nội · Đống Đa, Thanh Xuân, Cầu Giấy")
+        st.html(
+            '<div class="portal-brand">'
+            '<span class="portal-brand-mark">▥</span>'
+            '<div>OBSERVATORY<small>RENTAL MARKET INTELLIGENCE · NHÓM 11</small></div>'
+            '</div>'
+        )
         options = [b["id"] for b in batches]
         if "selected_batch_id" not in st.session_state:
             st.session_state["selected_batch_id"] = options[0]
         elif st.session_state.get("selected_batch_id") not in options and st.session_state.get("selected_batch_id") is not None:
             st.session_state["selected_batch_id"] = None
             st.session_state["batch_selection_required"] = True
-        needs_selection = st.session_state.get("batch_selection_required",False)
+        needs_selection = st.session_state.get("batch_selection_required", False)
         if needs_selection:
             st.warning("Đợt đang xem không còn trong danh sách đã công bố. Vui lòng chọn một đợt để tiếp tục.")
-        selected = st.selectbox("Đợt thu thập", options, key="selected_batch_id",
-                                index=None if needs_selection else 0,
-                                format_func=lambda value: next(b["label"] for b in batches if b["id"] == value))
+        selected = st.selectbox(
+            "Đợt thu thập",
+            options,
+            key="selected_batch_id",
+            index=None if needs_selection else 0,
+            format_func=lambda value: next(b["label"] for b in batches if b["id"] == value),
+        )
         if selected is None:
             st.info("Chọn đợt dữ liệu đã công bố ở sidebar.")
             st.stop()
@@ -74,26 +81,49 @@ def main() -> None:
         except (OSError, ValueError, KeyError):
             st.error("Dữ liệu đợt này không vượt qua kiểm tra tính toàn vẹn. Chọn đợt khác hoặc kiểm tra manifest.")
             st.stop()
-        batch = provider.batch if hasattr(provider,"batch") else batch
-        reset_batch_scope(selected,batch.get("cache_token"))
+        batch = provider.batch if hasattr(provider, "batch") else batch
+        reset_batch_scope(selected, batch.get("cache_token"))
         rows = provider.get_listings_list()
         scope = batch_context(batch)
-        scope.update({k:batch.get(k) for k in ("dataset_version","checksum","raw_checksum","published_at")})
-        st.caption("Biểu đồ, nhận định AI và dữ liệu gốc sử dụng đợt đang chọn. Chatbot tra cứu CSV của cả hai đợt.")
-        st.divider()
-        st.markdown("**Supabase · Dữ liệu đã công bố**" if repository else "**CSV · Chế độ phát triển**")
-        st.caption(f"{batch['raw_count']:,} bản ghi gốc · {len(rows):,} tin chuẩn hóa")
+        scope.update({k: batch.get(k) for k in ("dataset_version", "checksum", "raw_checksum", "published_at")})
+
+        pill_cls = "sb-status-pill" if repository else "sb-status-pill csv"
+        source_text = "Supabase · Đã công bố" if repository else "CSV · Chế độ phát triển"
+        meta_rows = []
         if batch.get("publication_window"):
             window = batch["publication_window"]
-            st.caption(f"Ngày đăng: {window['from'][:10]} → {window['through'][:10]}")
-        st.caption(batch["coverage_note"])
+            meta_rows.append(
+                f'<div class="sb-meta-row"><strong>Ngày đăng:</strong> {escape(window["from"][:10])} → {escape(window["through"][:10])}</div>'
+            )
         if batch.get("published_at"):
-            st.caption(f"Công bố: {batch['published_at']}")
+            meta_rows.append(
+                f'<div class="sb-meta-row"><strong>Công bố:</strong> {escape(str(batch["published_at"])[:19])}</div>'
+            )
+        if batch.get("coverage_note"):
+            meta_rows.append(
+                f'<div class="sb-meta-row">{escape(str(batch["coverage_note"]))}</div>'
+            )
+        st.html(
+            f'<div class="sb-batch-card">'
+            f'<div class="{pill_cls}"><span class="sb-status-dot"></span>{escape(source_text)}</div>'
+            f'<div class="sb-stats-grid">'
+            f'<div class="sb-stat-box"><div class="sb-stat-label">Bản ghi gốc</div><div class="sb-stat-val">{batch["raw_count"]:,}</div></div>'
+            f'<div class="sb-stat-box"><div class="sb-stat-label">Tin chuẩn hóa</div><div class="sb-stat-val">{len(rows):,}</div></div>'
+            f'</div>'
+            f'<div class="sb-meta-list">{"".join(meta_rows)}</div>'
+            f'</div>'
+        )
         if st.button("Làm mới danh sách đợt", icon=":material/refresh:", width="stretch"):
             st.rerun()
-        st.divider()
-        st.caption("PHƯƠNG PHÁP")
-        st.caption("Thu thập tin đăng → Chuẩn hóa dữ liệu → Báo cáo thị trường → Nhận định AI")
+
+        st.html(
+            '<div class="sb-pipeline">'
+            '<span class="sb-pipe-step">Thu thập</span><span class="sb-pipe-arrow">→</span>'
+            '<span class="sb-pipe-step">Chuẩn hóa</span><span class="sb-pipe-arrow">→</span>'
+            '<span class="sb-pipe-step">BI</span><span class="sb-pipe-arrow">→</span>'
+            '<span class="sb-pipe-step">AI</span>'
+            '</div>'
+        )
         with st.expander("Cấu hình dịch vụ", icon=":material/settings:"):
             superset_url = st.text_input("Địa chỉ Superset", DEFAULT_SUPERSET_URL, key="global_superset_url").strip().rstrip("/")
             manual_key = st.text_input("Gemini API Key cho phiên này", "", type="password", key="global_gemini_key").strip()
@@ -105,9 +135,22 @@ def main() -> None:
                 st.session_state["global_gemini_model"] = configured_model
                 st.session_state["configured_gemini_model"] = configured_model
             gemini_model = st.text_input("Mô hình Gemini", key="global_gemini_model").strip()
-            st.caption("Biến môi trường: SUPERSET_URL, GEMINI_API_KEY, GEMINI_MODEL. Đồng bộ Superset cần SUPERSET_USERNAME + SUPERSET_PASSWORD hoặc SUPERSET_ACCESS_TOKEN ở máy chủ.")
-    st.html('<div class="portal-eyebrow"><span></span> HÀ NỘI · MARKET OBSERVATORY</div><h1 class="portal-title">Thị trường phòng trọ</h1><p class="portal-subtitle">Theo dõi dữ liệu thu thập. Khai thác báo cáo. Hiểu thị trường qua số liệu.</p>')
-    st.html(f'<div class="portal-meta"><span>DỮ LIỆU THẬT</span><span>{escape(batch["label"])}</span><span>{len(rows):,} tin chuẩn hóa</span></div>')
+            st.caption("Biến môi trường: SUPERSET_URL, GEMINI_API_KEY, GEMINI_MODEL.")
+
+    st.html(
+        f'<div class="portal-hero">'
+        f'<div class="portal-hero-left">'
+        f'<div class="portal-eyebrow"><span></span> HÀ NỘI · ĐỐNG ĐA · THANH XUÂN · CẦU GIẤY</div>'
+        f'<h1 class="portal-title">Thị trường phòng trọ</h1>'
+        f'<p class="portal-subtitle">Theo dõi dữ liệu thu thập, trực quan hóa BI và nhận định thị trường từ số liệu thực tế.</p>'
+        f'</div>'
+        f'<div class="portal-meta">'
+        f'<span class="portal-badge verified">DỮ LIỆU THẬT</span>'
+        f'<span class="portal-badge">{escape(batch["label"])}</span>'
+        f'<span class="portal-badge">{len(rows):,} tin chuẩn hóa</span>'
+        f'</div>'
+        f'</div>'
+    )
     reports, data = st.tabs(["Phân tích và nhận định thị trường", "Dữ liệu gốc"])
     with reports:
         try:
