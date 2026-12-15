@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from html import escape
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,91 +27,90 @@ def database_observation(row) -> RawObservation:
 
 def render_database_explorer_view(repository, batch) -> None:
     batch_id = batch["id"]
-    st.markdown('<div class="report-section-label">KHO DỮ LIỆU THU THẬP</div>',unsafe_allow_html=True)
-    heading,refresh = st.columns([4,1],vertical_alignment="center")
+    st.markdown('<div class="report-section-label">KHO DỮ LIỆU THU THẬP</div>', unsafe_allow_html=True)
+    heading, refresh = st.columns([4, 1], vertical_alignment="center")
     heading.header("Dữ liệu gốc của đợt đã công bố")
-    heading.caption("Đọc từ Supabase · Giữ nguyên giá trị và dấu vết nguồn thu thập")
-    if refresh.button("Làm mới dữ liệu",key="history_refresh",icon=":material/refresh:",width="stretch"):
-        st.session_state.pop("history_export_payload",None)
+    heading.caption("Đọc trực tiếp từ Supabase · Giữ nguyên giá trị và dấu vết nguồn thu thập")
+    if refresh.button("Làm mới dữ liệu", key="history_refresh", icon=":material/refresh:", width="stretch"):
+        st.session_state.pop("history_export_payload", None)
         st.rerun()
-    previous_sources = st.session_state.get("history_sources",[])
-    options = repository.get_raw_options(batch_id,previous_sources)
-    with st.container(border=True,key="history_filters"):
-        title,reset = st.columns([4,1])
-        title.markdown("**Phạm vi tra cứu**")
-        reset.button("Đặt lại bộ lọc",on_click=_reset_history_filters,key="history_reset",width="stretch")
-        label,sources_control,district_control = st.columns([1.3,1,1])
-        label.caption("ĐỢT ĐANG CHỌN Ở SIDEBAR")
-        label.write(batch["label"])
-        _valid_multiselect("history_sources",options["sources"])
-        sources = sources_control.multiselect("Nguồn tin",options["sources"],key="history_sources",placeholder="Tất cả nguồn")
+    previous_sources = st.session_state.get("history_sources", [])
+    options = repository.get_raw_options(batch_id, previous_sources)
+    with st.container(border=True, key="history_filters"):
+        title, reset = st.columns([4, 1], vertical_alignment="center")
+        title.markdown("**Bộ lọc tra cứu dữ liệu gốc**")
+        reset.button("Đặt lại bộ lọc", on_click=_reset_history_filters, key="history_reset", icon=":material/restart_alt:", width="stretch")
+        label, sources_control, district_control = st.columns([1.2, 1, 1])
+        label.caption("ĐỢT ĐANG CHỌN")
+        label.markdown(f"**{batch['label']}**")
+        _valid_multiselect("history_sources", options["sources"])
+        sources = sources_control.multiselect("Nguồn tin", options["sources"], key="history_sources", placeholder="Tất cả nguồn")
         if sources != previous_sources:
-            options = repository.get_raw_options(batch_id,sources)
-        _valid_multiselect("history_districts",options["districts"])
-        districts = district_control.multiselect("Khu vực (quận)",options["districts"],key="history_districts",placeholder="Tất cả khu vực")
-        search = st.text_input("Tìm trong dữ liệu gốc",key="history_search",max_chars=300,
+            options = repository.get_raw_options(batch_id, sources)
+        _valid_multiselect("history_districts", options["districts"])
+        districts = district_control.multiselect("Khu vực (quận)", options["districts"], key="history_districts", placeholder="Tất cả khu vực")
+        search = st.text_input("Tìm kiếm từ khóa", key="history_search", max_chars=300,
                                placeholder="Mã tin, tiêu đề, địa chỉ hoặc nội dung…")
-    filters = {"sources":sources,"districts":districts,"query":search}
-    summary = repository.get_raw_summary(batch_id,filters)
-    scope = json.dumps([batch.get("cache_token",batch_id),filters],sort_keys=True,ensure_ascii=False)
+    filters = {"sources": sources, "districts": districts, "query": search}
+    summary = repository.get_raw_summary(batch_id, filters)
+    scope = json.dumps([batch.get("cache_token", batch_id), filters], sort_keys=True, ensure_ascii=False)
     if st.session_state.get("history_filter_scope") != scope:
         st.session_state["history_page"] = 1
         st.session_state["history_filter_scope"] = scope
-        st.session_state.pop("history_export_payload",None)
-    m1,m2,m3,m4 = st.columns(4)
-    m1.metric("Bản ghi đang chọn",f"{summary['count']:,}",help=f"Trong {batch['raw_count']:,} quan sát gốc trong phạm vi")
-    m2.metric("Đợt thu thập",1)
-    m3.metric("Nguồn tin",summary["sources"])
-    m4.metric("Khu vực",summary["districts"])
+        st.session_state.pop("history_export_payload", None)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Bản ghi đang chọn", f"{summary['count']:,}", help=f"Trong {batch['raw_count']:,} quan sát gốc trong phạm vi")
+    m2.metric("Đợt thu thập", 1)
+    m3.metric("Nguồn tin", summary["sources"])
+    m4.metric("Khu vực", summary["districts"])
     if not summary["count"]:
         st.info("Không có bản ghi khớp bộ lọc. Hãy xóa từ khóa hoặc đặt lại phạm vi tra cứu.")
         return
-    with st.container(border=True,key="history_records"):
-        st.subheader("Bản ghi từ nguồn")
-        export,export_hint = st.columns([1,3],vertical_alignment="center")
-        if export.button("Xuất dữ liệu đã lọc",key="history_prepare_export",width="stretch"):
-            complete = [database_observation(r) for r in repository.export_raw(batch_id,filters)]
-            st.session_state["history_export_payload"] = {"scope":scope,"csv":export_csv(complete),"json":export_json(complete),"count":len(complete)}
-        export_hint.caption("Bản xuất gồm toàn bộ kết quả khớp bộ lọc, kể cả những trang chưa xem.")
+    with st.container(border=True, key="history_records"):
+        rec_head, export_col = st.columns([3.2, 1.3], vertical_alignment="center")
+        rec_head.subheader("Bản ghi từ nguồn")
+        if export_col.button("Xuất dữ liệu đã lọc", key="history_prepare_export", icon=":material/ios_share:", width="stretch"):
+            complete = [database_observation(r) for r in repository.export_raw(batch_id, filters)]
+            st.session_state["history_export_payload"] = {"scope": scope, "csv": export_csv(complete), "json": export_json(complete), "count": len(complete)}
         payload = st.session_state.get("history_export_payload")
         if payload and payload["scope"] == scope:
-            csv_action,json_action = st.columns(2)
-            csv_action.download_button("Tải CSV",payload["csv"],file_name=f"{batch_id}_raw.csv",mime="text/csv",key="history_csv")
-            json_action.download_button("Tải JSON",payload["json"],file_name=f"{batch_id}_raw.json",mime="application/json",key="history_json")
-            st.caption(f"Bản xuất: {payload['count']:,} quan sát.")
+            csv_action, json_action, dl_info = st.columns([1, 1, 2.5], vertical_alignment="center")
+            csv_action.download_button("Tải CSV", payload["csv"], file_name=f"{batch_id}_raw.csv", mime="text/csv", key="history_csv", icon=":material/download:", width="stretch")
+            json_action.download_button("Tải JSON", payload["json"], file_name=f"{batch_id}_raw.json", mime="application/json", key="history_json", icon=":material/download:", width="stretch")
+            dl_info.caption(f"Sẵn sàng tải {payload['count']:,} bản ghi khớp bộ lọc.")
         all_columns = options["columns"]
-        defaults = [n for n in ["listing_id","title","price_raw","area_m2","posted_at","collected_at"] if n in all_columns]
-        _valid_multiselect("history_columns",all_columns)
-        columns = st.multiselect("Cột dữ liệu gốc hiển thị",all_columns,default=defaults,
-            format_func=lambda n:COLUMN_LABELS.get(n,n),key="history_columns")
-        tools,jump,previous,following = st.columns([2,1,1,1],vertical_alignment="bottom")
-        size = tools.selectbox("Số dòng mỗi trang",[25,50,100],key="history_page_size")
+        defaults = [n for n in ["listing_id", "title", "price_raw", "area_m2", "posted_at", "collected_at"] if n in all_columns]
+        _valid_multiselect("history_columns", all_columns)
+        columns = st.multiselect("Cột dữ liệu gốc hiển thị", all_columns, default=defaults,
+                                 format_func=lambda n: COLUMN_LABELS.get(n, n), key="history_columns")
+        tools, jump, previous, following = st.columns([1.8, 1.2, 1, 1], vertical_alignment="bottom")
+        size = tools.selectbox("Số dòng mỗi trang", [25, 50, 100], key="history_page_size")
         if st.session_state.get("history_size") != size:
             st.session_state["history_page"] = 1
             st.session_state["history_size"] = size
-        pages = max(1,(summary["count"]+size-1)//size)
-        if st.session_state.get("history_page",1)>pages:
+        pages = max(1, (summary["count"] + size - 1) // size)
+        if st.session_state.get("history_page", 1) > pages:
             st.session_state["history_page"] = 1
-        page = jump.number_input("Trang",min_value=1,max_value=pages,step=1,key="history_page")
-        previous.button("Trang trước",key="history_previous",disabled=page<=1,on_click=_move_page,args=(-1,pages),width="stretch")
-        following.button("Trang sau",key="history_next",disabled=page>=pages,on_click=_move_page,args=(1,pages),width="stretch")
-        page_result = repository.get_raw_page(batch_id,filters,limit=size,page=page)
+        page = jump.number_input("Trang", min_value=1, max_value=pages, step=1, key="history_page")
+        previous.button("Trang trước", key="history_previous", icon=":material/chevron_left:", disabled=page <= 1, on_click=_move_page, args=(-1, pages), width="stretch")
+        following.button("Trang sau", key="history_next", icon=":material/chevron_right:", disabled=page >= pages, on_click=_move_page, args=(1, pages), width="stretch")
+        page_result = repository.get_raw_page(batch_id, filters, limit=size, page=page)
         records = [database_observation(r) for r in page_result["rows"]]
-        frame = pd.DataFrame([{"_collection_source":r.source,"_collection_district":r.district,
-            **{name:r.values.get(name,"") for name in columns}} for r in records],dtype=str)
-        table_key = hashlib.sha256((scope+str(page)+json.dumps(columns)).encode()).hexdigest()[:16]
-        column_config = {n:st.column_config.TextColumn(COLUMN_LABELS.get(n,n)) for n in columns}
-        column_config.update({"_collection_source":st.column_config.TextColumn("Nguồn tin"),
-                              "_collection_district":st.column_config.TextColumn("Khu vực")})
-        selection = st.dataframe(frame,column_config=column_config,width="stretch",height=420,hide_index=True,
-            on_select="rerun",selection_mode="single-row",key=f"history_table_{table_key}")
-        start = (page-1)*size
-        st.caption(f"Đang xem {start+1}–{start+len(records)} / {summary['count']:,} bản ghi · Trang {page}/{pages}")
+        frame = pd.DataFrame([{"_collection_source": r.source, "_collection_district": r.district,
+                               **{name: r.values.get(name, "") for name in columns}} for r in records], dtype=str)
+        table_key = hashlib.sha256((scope + str(page) + json.dumps(columns)).encode()).hexdigest()[:16]
+        column_config = {n: st.column_config.TextColumn(COLUMN_LABELS.get(n, n)) for n in columns}
+        column_config.update({"_collection_source": st.column_config.TextColumn("Nguồn tin"),
+                              "_collection_district": st.column_config.TextColumn("Khu vực")})
+        selection = st.dataframe(frame, column_config=column_config, width="stretch", height=420, hide_index=True,
+                                 on_select="rerun", selection_mode="single-row", key=f"history_table_{table_key}")
+        start = (page - 1) * size
+        st.caption(f"Đang xem {start + 1}–{start + len(records)} / {summary['count']:,} bản ghi · Trang {page}/{pages} · Chọn một dòng để xem chi tiết.")
     selected_rows = selection.selection.rows
-    if selected_rows and 0<=selected_rows[0]<len(records):
-        detail = repository.get_raw_detail(batch_id,int(records[selected_rows[0]].key))
-        _detail(database_observation(detail),{batch_id:SimpleNamespace(label=batch["label"])})
-    st.caption("Các quan sát bị loại nằm ngoài tập báo cáo. Dữ liệu gốc có thể gồm những dòng trùng tại nguồn.")
+    if selected_rows and 0 <= selected_rows[0] < len(records):
+        detail = repository.get_raw_detail(batch_id, int(records[selected_rows[0]].key))
+        _detail(database_observation(detail), {batch_id: SimpleNamespace(label=batch["label"])})
+    st.caption("Dữ liệu gốc giữ nguyên tin trùng tại nguồn; các bản ghi bị loại nằm ngoài tập báo cáo BI.")
 
 COLUMN_LABELS = {
     "listing_id": "Mã tin gốc", "title": "Tiêu đề", "price_raw": "Giá tại nguồn",
@@ -147,26 +147,33 @@ def _valid_multiselect(key: str, options: list[str]) -> None:
 
 def _detail(record: RawObservation, batches: dict) -> None:
     with st.container(border=True, key="history_detail"):
-        st.subheader("Chi tiết bản ghi gốc")
-        st.write(record.values.get("title") or record.values.get("listing_id") or "Bản ghi không có tiêu đề")
+        d_head, d_link = st.columns([4, 1], vertical_alignment="center")
+        d_head.subheader("Chi tiết bản ghi gốc")
+        title = record.values.get("title") or record.values.get("listing_id") or "Bản ghi không có tiêu đề"
+        d_head.markdown(f"**{title}**")
+        url = record.values.get("source_url", "").strip()
+        if is_safe_http_url(url):
+            d_link.link_button("Mở tin gốc", url, icon=":material/open_in_new:", width="stretch")
+
         content, provenance = st.columns([1.5, 1], gap="large")
         with content:
-            st.markdown("**Nội dung được lưu từ nguồn**")
+            st.markdown("**Nội dung mô tả từ nguồn**")
             description = record.values.get("description_clean") or record.values.get("description") or ""
             if description:
                 st.text(description)
             else:
                 st.caption("Tệp nguồn không có nội dung mô tả.")
-            st.caption("Giá và đơn vị được giữ theo nguồn; giá thiếu hoặc cơ sở giá chưa rõ không được tự suy diễn.")
         with provenance:
             st.markdown("**Thông tin quan sát**")
-            st.write(f"Nguồn: {record.source}")
-            st.write(f"Khu vực: {record.district}")
-            st.write(f"Đợt: {batches[record.batch_id].label}")
+            batch_lbl = batches[record.batch_id].label
+            st.html(
+                '<div class="raw-detail-meta">'
+                f'<div class="raw-detail-row"><span class="raw-detail-key">Nguồn tin</span><span class="raw-detail-val">{escape(str(record.source))}</span></div>'
+                f'<div class="raw-detail-row"><span class="raw-detail-key">Khu vực</span><span class="raw-detail-val">{escape(str(record.district))}</span></div>'
+                f'<div class="raw-detail-row"><span class="raw-detail-key">Đợt thu thập</span><span class="raw-detail-val">{escape(str(batch_lbl))}</span></div>'
+                '</div>'
+            )
             st.caption(f"Tệp: {record.artifact} · Hàng CSV: {record.csv_row} (tính cả tiêu đề)")
-            url = record.values.get("source_url", "").strip()
-            if is_safe_http_url(url):
-                st.link_button("Mở tin gốc", url, icon=":material/open_in_new:")
         with st.expander("Toàn bộ trường dữ liệu gốc", expanded=True):
             st.json(record.values, expanded=False)
 
@@ -200,12 +207,12 @@ def render_data_explorer_view(data_dir: Path = PROJECT_DATA_DIR, batch_label: st
         st.session_state["history_batch"] = None
     with st.container(border=True, key="history_filters"):
         top, reset = st.columns([4, 1], vertical_alignment="center")
-        top.markdown("**Phạm vi tra cứu**")
-        reset.button("Đặt lại bộ lọc", on_click=_reset_history_filters, width="stretch", key="history_reset")
-        c1, c2, c3 = st.columns([1.3, 1, 1])
+        top.markdown("**Bộ lọc tra cứu dữ liệu gốc**")
+        reset.button("Đặt lại bộ lọc", on_click=_reset_history_filters, icon=":material/restart_alt:", width="stretch", key="history_reset")
+        c1, c2, c3 = st.columns([1.2, 1, 1])
         if batch_label:
-            c1.caption("ĐỢT ĐANG CHỌN Ở SIDEBAR")
-            c1.write(batch_label)
+            c1.caption("ĐỢT ĐANG CHỌN")
+            c1.markdown(f"**{batch_label}**")
             batch_id = None
         else:
             batch_id = c1.selectbox("Đợt thu thập", batch_options,
@@ -219,7 +226,7 @@ def render_data_explorer_view(data_dir: Path = PROJECT_DATA_DIR, batch_label: st
         districts = sorted({record.district for record in in_source})
         _valid_multiselect("history_districts", districts)
         selected_districts = c3.multiselect("Khu vực (quận)", districts, placeholder="Tất cả khu vực", key="history_districts")
-        search = st.text_input("Tìm trong dữ liệu gốc", placeholder="Mã tin, tiêu đề, địa chỉ hoặc nội dung…",
+        search = st.text_input("Tìm kiếm từ khóa", placeholder="Mã tin, tiêu đề, địa chỉ hoặc nội dung…",
                                key="history_search", max_chars=300)
     records = filter_observations(in_source, districts=selected_districts, query=search)
     if any(batch.kind == "timestamp" for batch in history.batches):
@@ -284,8 +291,7 @@ def render_data_explorer_view(data_dir: Path = PROJECT_DATA_DIR, batch_label: st
         })
         selection = st.dataframe(frame, column_config=config, width="stretch", height=420, hide_index=True,
                                  on_select="rerun", selection_mode="single-row", key=f"history_table_{table_key}")
-        st.caption(f"Đang xem {start + 1}–{min(start + size, len(records))} / {len(records):,} bản ghi · Trang {page}/{pages}. Chọn một dòng để xem toàn bộ trường gốc.")
-        st.caption("CSV có bảo vệ ô công thức khi mở bằng bảng tính; JSON giữ nguyên giá trị gốc và kèm thông tin tệp, đợt thu thập.")
+        st.caption(f"Đang xem {start + 1}–{min(start + size, len(records))} / {len(records):,} bản ghi · Trang {page}/{pages} · Chọn một dòng để xem chi tiết.")
     selected_rows = selection.selection.rows
     if selected_rows and 0 <= selected_rows[0] < len(current_page):
         _detail(current_page[selected_rows[0]], batches)

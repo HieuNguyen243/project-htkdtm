@@ -24,6 +24,10 @@ def _toggle_chat_size() -> None:
     st.session_state["rag_expanded"] = not st.session_state.get("rag_expanded", False)
 
 
+def _queue_suggested_question(question: str) -> None:
+    st.session_state["rag_pending_query"] = question
+
+
 def render_rag_chat_view(
     chat_service: CsvChatService,
     gemini_api_key: str | None = None,
@@ -52,17 +56,12 @@ def _render_chat_window(
                   on_click=_toggle_chat_size, width="stretch")
     with reset_control:
         reset = st.button("↻", key="rag_reset", help="Bắt đầu hội thoại mới", width="stretch")
-    st.caption("Tra cứu CSV của cả hai đợt · 8 tin gần câu hỏi nhất theo ngữ nghĩa")
+    st.caption("Tra cứu ngữ nghĩa trên CSV cả hai đợt · Trích dẫn tối đa 8 tin")
 
     if reset:
         for key in ("rag_messages", "rag_pending_query"):
             st.session_state.pop(key, None)
         st.rerun()
-
-    with st.expander("Câu hỏi gợi ý"):
-        for idx, q_text in enumerate(SUGGESTED_QUESTIONS):
-            if st.button(q_text, key=f"chip_q_{idx}", width="stretch"):
-                st.session_state["rag_pending_query"] = q_text
 
     # 3. Chat History & Execution
     if "rag_messages" not in st.session_state:
@@ -70,16 +69,29 @@ def _render_chat_window(
             {
                 "role": "assistant",
                 "content": (
-                    "Bạn có thể tra cứu tin đăng trong CSV của cả hai đợt tại Cầu Giấy, Đống Đa, Thanh Xuân. "
-                    "Số liệu đối chiếu nằm trong phần dẫn chứng."
+                    "Bạn có thể hỏi về tin đăng tại Cầu Giấy, Đống Đa, Thanh Xuân qua dữ liệu CSV hai đợt."
                 ),
                 "context": None,
                 "engine": "System",
             }
         ]
 
-    history_area = st.container(height=240 if st.session_state.get("rag_expanded") else 220,
-                                border=False, autoscroll=True, key="rag_history")
+    with st.expander("Câu hỏi gợi ý", expanded=len(st.session_state["rag_messages"]) <= 1):
+        for idx, q_text in enumerate(SUGGESTED_QUESTIONS):
+            st.button(
+                q_text,
+                key=f"chip_q_{idx}",
+                width="stretch",
+                on_click=_queue_suggested_question,
+                args=(q_text,),
+            )
+
+    history_area = st.container(
+        height=250 if st.session_state.get("rag_expanded") else 225,
+        border=False,
+        autoscroll=True,
+        key="rag_history",
+    )
     with history_area:
         for msg in st.session_state["rag_messages"]:
             _render_message(msg)
@@ -93,22 +105,20 @@ def _render_chat_window(
         st.session_state["rag_messages"].append({"role": "user", "content": user_input})
         with history_area:
             _render_message({"role": "user", "content": user_input})
-
-        # AI Assistant Response
-        with st.spinner("Đang đối chiếu dữ liệu…"):
-            try:
-                ans_data = chat_service.ask_rag_assistant(
-                    query=user_input,
-                    gemini_api_key=gemini_api_key,
-                    history=st.session_state["rag_messages"][:-1],
-                    ui_context=ui_context,
-                    gemini_model=st.session_state.get("global_gemini_model"),
-                )
-                if not isinstance(ans_data.get("answer"), str) or not ans_data["answer"].strip():
-                    raise ValueError("Empty chat response")
-            except Exception as exc:
-                logger.warning("chat request unavailable: %s", type(exc).__name__)
-                ans_data = {"answer": "Tôi chưa xử lý được câu hỏi lúc này. Bạn vui lòng thử lại hoặc diễn đạt ngắn hơn.", "context": None, "engine": None}
+            with st.spinner("Đang đối chiếu dữ liệu…"):
+                try:
+                    ans_data = chat_service.ask_rag_assistant(
+                        query=user_input,
+                        gemini_api_key=gemini_api_key,
+                        history=st.session_state["rag_messages"][:-1],
+                        ui_context=ui_context,
+                        gemini_model=st.session_state.get("global_gemini_model"),
+                    )
+                    if not isinstance(ans_data.get("answer"), str) or not ans_data["answer"].strip():
+                        raise ValueError("Empty chat response")
+                except Exception as exc:
+                    logger.warning("chat request unavailable: %s", type(exc).__name__)
+                    ans_data = {"answer": "Tôi chưa xử lý được câu hỏi lúc này. Bạn vui lòng thử lại hoặc diễn đạt ngắn hơn.", "context": None, "engine": None}
 
         st.session_state["rag_messages"].append({
             "role": "assistant", "content": ans_data["answer"],
