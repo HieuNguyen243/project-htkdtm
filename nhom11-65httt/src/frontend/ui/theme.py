@@ -163,25 +163,61 @@ def apply_theme() -> None:
             color: var(--obs-ink);
             font-weight: 600;
         }
-        .sb-pipeline {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 4px;
-            margin: 6px 0 12px;
+        .sb-guide-card {
+            background: rgba(255, 255, 255, 0.72);
+            border: 1px solid #dce5ec;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin: 10px 0 8px;
+            font-size: 12px;
+            color: var(--obs-slate);
+            line-height: 1.5;
         }
-        .sb-pipe-step {
-            font-size: 10.5px;
+        .sb-guide-title {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--obs-ink);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 5px;
+        }
+        .sb-guide-item {
+            margin-bottom: 3px;
+        }
+        .sb-guide-item:last-child {
+            margin-bottom: 0;
+        }
+        .sb-footer-label {
+            font-size: 11.5px;
+            color: var(--obs-muted);
             font-weight: 600;
-            color: #3d5664;
-            background: #ffffff;
-            border: 1px solid #dbe4eb;
-            border-radius: 6px;
-            padding: 3px 7px;
+            padding-top: 6px;
         }
-        .sb-pipe-arrow {
-            color: #8ba0ad;
-            font-size: 10px;
+        /* Subtle footer gear popover on sidebar instead of system config box */
+        [data-testid="stSidebar"] [data-testid="stPopover"] > button {
+            background: transparent !important;
+            border: 1px solid transparent !important;
+            color: var(--obs-muted) !important;
+            padding: 2px 6px !important;
+            min-height: 28px !important;
+            box-shadow: none !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stPopover"] > button:hover {
+            background: #e3ebef !important;
+            color: var(--obs-ink) !important;
+        }
+
+        .raw-desc-box {
+            background: #f8fafc;
+            border: 1px solid #e4ebf1;
+            border-radius: 10px;
+            padding: 12px 14px;
+            font-size: 13.5px;
+            line-height: 1.6;
+            color: var(--obs-ink);
+            white-space: pre-wrap;
+            max-height: 260px;
+            overflow-y: auto;
         }
 
         /* === Top Hero Banner === */

@@ -183,9 +183,9 @@ def _render_commentary(rows: list[dict], dashboard: dict[str, str], source_label
                                 icon=":material/auto_awesome:", width="stretch",
                                 disabled=not sample_size or not has_key, key="generate_market_report")
         if not has_key:
-            hint.caption("Thiết lập Gemini API Key trong Cấu hình dịch vụ (sidebar) để kích hoạt tạo nhận định.")
+            hint.caption("Bấm biểu tượng ⚙️ ở góc dưới thanh bên trái để nhập Gemini API Key nếu chưa cấu hình.")
         else:
-            hint.caption("Phạm vi lọc chỉ áp dụng cho nhận định AI và được lưu trong phiên.")
+            hint.caption("Phạm vi lọc trên chỉ áp dụng cho phần nhận định AI này.")
 
         if clicked:
             attempts[fingerprint] = None

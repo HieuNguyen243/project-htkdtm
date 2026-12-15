@@ -88,26 +88,22 @@ def main() -> None:
         scope.update({k: batch.get(k) for k in ("dataset_version", "checksum", "raw_checksum", "published_at")})
 
         pill_cls = "sb-status-pill" if repository else "sb-status-pill csv"
-        source_text = "Supabase · Đã công bố" if repository else "CSV · Chế độ phát triển"
+        source_text = "Dữ liệu đã xác thực" if repository else "Dữ liệu CSV cục bộ"
         meta_rows = []
         if batch.get("publication_window"):
             window = batch["publication_window"]
             meta_rows.append(
-                f'<div class="sb-meta-row"><strong>Ngày đăng:</strong> {escape(window["from"][:10])} → {escape(window["through"][:10])}</div>'
+                f'<div class="sb-meta-row"><strong>Kỳ tin đăng:</strong> {escape(window["from"][:10])} → {escape(window["through"][:10])}</div>'
             )
         if batch.get("published_at"):
             meta_rows.append(
-                f'<div class="sb-meta-row"><strong>Công bố:</strong> {escape(str(batch["published_at"])[:19])}</div>'
-            )
-        if batch.get("coverage_note"):
-            meta_rows.append(
-                f'<div class="sb-meta-row">{escape(str(batch["coverage_note"]))}</div>'
+                f'<div class="sb-meta-row"><strong>Cập nhật:</strong> {escape(str(batch["published_at"])[:10])}</div>'
             )
         st.html(
             f'<div class="sb-batch-card">'
             f'<div class="{pill_cls}"><span class="sb-status-dot"></span>{escape(source_text)}</div>'
             f'<div class="sb-stats-grid">'
-            f'<div class="sb-stat-box"><div class="sb-stat-label">Bản ghi gốc</div><div class="sb-stat-val">{batch["raw_count"]:,}</div></div>'
+            f'<div class="sb-stat-box"><div class="sb-stat-label">Tin thu thập</div><div class="sb-stat-val">{batch["raw_count"]:,}</div></div>'
             f'<div class="sb-stat-box"><div class="sb-stat-label">Tin chuẩn hóa</div><div class="sb-stat-val">{len(rows):,}</div></div>'
             f'</div>'
             f'<div class="sb-meta-list">{"".join(meta_rows)}</div>'
@@ -117,37 +113,42 @@ def main() -> None:
             st.rerun()
 
         st.html(
-            '<div class="sb-pipeline">'
-            '<span class="sb-pipe-step">Thu thập</span><span class="sb-pipe-arrow">→</span>'
-            '<span class="sb-pipe-step">Chuẩn hóa</span><span class="sb-pipe-arrow">→</span>'
-            '<span class="sb-pipe-step">BI</span><span class="sb-pipe-arrow">→</span>'
-            '<span class="sb-pipe-step">AI</span>'
+            '<div class="sb-guide-card">'
+            '<div class="sb-guide-title">Hướng dẫn nhanh</div>'
+            '<div class="sb-guide-item">• <strong>Tab 1:</strong> Biểu đồ BI &amp; Nhận định AI</div>'
+            '<div class="sb-guide-item">• <strong>Tab 2:</strong> Tra cứu danh sách tin đăng</div>'
+            '<div class="sb-guide-item">• <strong>Nút 🤖:</strong> Trợ lý hỏi đáp số liệu</div>'
             '</div>'
         )
-        with st.expander("Cấu hình dịch vụ", icon=":material/settings:"):
-            superset_url = st.text_input("Địa chỉ Superset", DEFAULT_SUPERSET_URL, key="global_superset_url").strip().rstrip("/")
-            manual_key = st.text_input("Gemini API Key cho phiên này", "", type="password", key="global_gemini_key").strip()
-            gemini_key = manual_key or DEFAULT_GEMINI_API_KEY
-            if DEFAULT_GEMINI_API_KEY:
-                st.caption("Gemini đã được cấu hình trên máy chủ.")
-            configured_model = service_setting("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-            if st.session_state.get("configured_gemini_model") != configured_model:
-                st.session_state["global_gemini_model"] = configured_model
-                st.session_state["configured_gemini_model"] = configured_model
-            gemini_model = st.text_input("Mô hình Gemini", key="global_gemini_model").strip()
-            st.caption("Biến môi trường: SUPERSET_URL, GEMINI_API_KEY, GEMINI_MODEL.")
+
+        st.divider()
+        f_col1, f_col2 = st.columns([4, 1], vertical_alignment="center")
+        f_col1.html('<div class="sb-footer-label">Nhóm 11 · Lớp 65HTTT</div>')
+        with f_col2:
+            with st.popover("", icon=":material/settings:", help="Thiết lập kết nối (nâng cao)"):
+                st.caption("Tùy chọn kết nối máy chủ")
+                superset_url = st.text_input("Địa chỉ Superset", DEFAULT_SUPERSET_URL, key="global_superset_url").strip().rstrip("/")
+                manual_key = st.text_input("Gemini API Key cho phiên này", "", type="password", key="global_gemini_key").strip()
+                gemini_key = manual_key or DEFAULT_GEMINI_API_KEY
+                if DEFAULT_GEMINI_API_KEY:
+                    st.caption("Gemini đã được cấu hình sẵn trên máy chủ.")
+                configured_model = service_setting("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+                if st.session_state.get("configured_gemini_model") != configured_model:
+                    st.session_state["global_gemini_model"] = configured_model
+                    st.session_state["configured_gemini_model"] = configured_model
+                gemini_model = st.text_input("Mô hình Gemini", key="global_gemini_model").strip()
 
     st.html(
         f'<div class="portal-hero">'
         f'<div class="portal-hero-left">'
         f'<div class="portal-eyebrow"><span></span> HÀ NỘI · ĐỐNG ĐA · THANH XUÂN · CẦU GIẤY</div>'
         f'<h1 class="portal-title">Thị trường phòng trọ</h1>'
-        f'<p class="portal-subtitle">Theo dõi dữ liệu thu thập, trực quan hóa BI và nhận định thị trường từ số liệu thực tế.</p>'
+        f'<p class="portal-subtitle">Theo dõi mặt bằng giá thuê, khả năng chi trả và chất lượng dữ liệu qua số liệu thực tế.</p>'
         f'</div>'
         f'<div class="portal-meta">'
         f'<span class="portal-badge verified">DỮ LIỆU THẬT</span>'
         f'<span class="portal-badge">{escape(batch["label"])}</span>'
-        f'<span class="portal-badge">{len(rows):,} tin chuẩn hóa</span>'
+        f'<span class="portal-badge">{len(rows):,} tin phân tích</span>'
         f'</div>'
         f'</div>'
     )
@@ -159,7 +160,6 @@ def main() -> None:
         except DatabaseError as exc:
             st.error(str(exc))
     with data:
-        st.caption(f"Dữ liệu gốc của {batch['label']}. Đổi đợt bằng bộ chọn ở sidebar.")
         if repository:
             try:
                 render_database_explorer_view(repository, batch)
