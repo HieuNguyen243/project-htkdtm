@@ -385,3 +385,37 @@ def test_fallback_answer_handles_unknown_error():
     assert _fallback_answer("unknown_error") == (
         "Chưa nhận được câu trả lời từ Gemini. Vui lòng thử lại."
     )
+def test_chat_returns_unavailable_when_api_key_is_missing():
+    class FakeStore:
+        def search(self, query):
+            return {
+                "indexed_count": 1,
+                "sources": [
+                    {
+                        "listing_id": "ROOM001",
+                        "title": "Phòng trọ thử nghiệm",
+                    }
+                ],
+                "collection": "test_collection",
+            }
+
+    with (
+        patch(
+            "providers.csv_chat_service.DEFAULT_GEMINI_API_KEY",
+            None,
+        ),
+        patch(
+            "providers.csv_chat_service.generate_with_gemini",
+            return_value=(None, "missing_api_key"),
+        ) as generate,
+    ):
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng trọ",
+            gemini_api_key=None,
+        )
+
+    assert generate.call_args.args[1] is None
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
+    assert "API Key" in response["answer"]
+    assert len(response["context"]["representative_listings"]) == 1
