@@ -151,6 +151,22 @@ def _get_message_context(msg: dict[str, Any]) -> dict[str, Any] | None:
     context = msg.get("context")
     return context if isinstance(context, dict) and context else None
 
+def _build_message_metadata(
+    msg: dict[str, Any],
+    context: dict[str, Any] | None,
+) -> list[str]:
+    """Build metadata captions for a chat message."""
+    metadata = []
+
+    ctx = _get_message_context(msg)
+
+    for metadata in _build_message_metadata(msg, ctx):
+        st.caption(metadata)
+
+    if not ctx:
+        return
+    return metadata
+
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
