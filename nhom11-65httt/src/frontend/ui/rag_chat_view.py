@@ -127,6 +127,25 @@ def _render_chat_window(
         st.rerun()
 
 
+def _build_source_rows(
+    listings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert retrieved listings into rows for the source table."""
+    return [
+        {
+            "Dẫn chứng": f"[{row.get('citation', '')}]",
+            "Đợt": row.get("batch_label"),
+            "Mã tin": row.get("listing_id"),
+            "Tiêu đề": row.get("title"),
+            "Khu vực": row.get("district"),
+            "Độ tương đồng cosine": row.get("similarity"),
+            "Tệp CSV": row.get("csv_file"),
+            "Bản ghi CSV": row.get("csv_record"),
+            "Nguồn": row.get("source_url"),
+        }
+        for row in listings
+    ]
+
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
