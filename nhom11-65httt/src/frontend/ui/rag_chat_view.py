@@ -39,8 +39,23 @@ def render_rag_chat_view(
             size_key = "rag_window_large" if st.session_state.get("rag_expanded") else "rag_window_small"
             with st.container(key=size_key):
                 _render_chat_window(chat_service, gemini_api_key, ui_context)
-
-
+def _build_default_chat_message() -> dict[str, Any]:
+    """Build the default assistant welcome message."""
+    return {
+        "role": "assistant",
+        "content": (
+            "Bạn có thể hỏi về tin đăng tại Cầu Giấy, Đống Đa, "
+            "Thanh Xuân qua dữ liệu CSV hai đợt."
+        ),
+        "context": None,
+        "engine": "System",
+    }
+def _initialize_chat_history() -> None:
+    """Initialize chat history with the default assistant message."""
+    if "rag_messages" not in st.session_state:
+        st.session_state["rag_messages"] = [
+            _build_default_chat_message()
+        ]
 def _render_chat_window(
     chat_service: CsvChatService,
     gemini_api_key: str | None,
@@ -127,36 +142,104 @@ def _render_chat_window(
         st.rerun()
 
 
+def _build_source_rows(
+    listings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert retrieved listings into rows for the source table."""
+    return [
+        {
+            "Dẫn chứng": f"[{row.get('citation', '')}]",
+            "Đợt": row.get("batch_label"),
+            "Mã tin": row.get("listing_id"),
+            "Tiêu đề": row.get("title"),
+            "Khu vực": row.get("district"),
+            "Độ tương đồng cosine": row.get("similarity"),
+            "Tệp CSV": row.get("csv_file"),
+            "Bản ghi CSV": row.get("csv_record"),
+            "Nguồn": row.get("source_url"),
+        }
+        for row in listings
+    ]
+
+def _get_message_context(msg: dict[str, Any]) -> dict[str, Any] | None:
+    """Get retrieval context from a chat message."""
+    context = msg.get("context")
+    return context if isinstance(context, dict) and context else None
+
+
+def _build_message_metadata(
+    msg: dict[str, Any],
+    context: dict[str, Any] | None,
+) -> list[str]:
+    """Build metadata captions for a chat message."""
+    metadata = []
+
+    if msg.get("engine"):
+        metadata.append(f"Nguồn trả lời: {msg['engine']}")
+
+    if context and context.get("indexed_count"):
+        metadata.append(
+            f"Đã đối chiếu chỉ mục {context['indexed_count']} tin thu thập"
+        )
+
+    if context and context.get("applied_filters"):
+        metadata.append(
+            f"Điều kiện đang áp dụng · {context['applied_filters']}"
+        )
+
+    return metadata
+
+def _build_source_title(row: dict[str, Any]) -> str:
+    """Build a readable title for a retrieved source."""
+    citation = row.get("citation", "")
+    title = row.get("title") or row.get("listing_id") or "Tin chưa có tiêu đề"
+
+    return f"[{citation}] {title}"
+
+def _render_source_list(listings: list[dict[str, Any]]) -> None:
+    """Render retrieved listings and their supporting documents."""
+    if not listings:
+        return
+
+    st.markdown("**Tin liên quan trong toàn bộ dữ liệu cào:**")
+    st.dataframe(
+        _build_source_rows(listings),
+        width="stretch",
+    )
+
+    for row in listings:
+        with st.expander(_build_source_title(row)):
+            st.text(row.get("document", ""))
+def _render_message_metadata(
+    msg: dict[str, Any],
+    context: dict[str, Any] | None,
+) -> None:
+    """Render metadata captions for a chat message."""
+    for metadata in _build_message_metadata(msg, context):
+        st.caption(metadata)
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+
         if msg.get("engine"):
             st.caption(f"Nguồn trả lời: {msg['engine']}")
-        ctx = msg.get("context")
+
+        ctx = _get_message_context(msg)
+        _render_message_metadata(msg, ctx)
+
         if not ctx:
             return
         if ctx.get("indexed_count"):
-            st.caption(f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập")
+            st.caption(
+                f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập"
+            )
+
         if ctx.get("applied_filters"):
-            st.caption(f"Điều kiện đang áp dụng · {ctx['applied_filters']}")
+            st.caption(
+                f"Điều kiện đang áp dụng · {ctx['applied_filters']}"
+            )
+
         with st.expander("Xem số liệu và tin truy xuất", expanded=False):
-            if ctx.get("representative_listings"):
-                st.markdown("**Tin liên quan trong toàn bộ dữ liệu cào:**")
-                rep_rows = [
-                    {
-                        "Dẫn chứng": f"[{row.get('citation', '')}]",
-                        "Đợt": row.get("batch_label"),
-                        "Mã tin": row.get("listing_id"),
-                        "Tiêu đề": row.get("title"),
-                        "Khu vực": row.get("district"),
-                        "Độ tương đồng cosine": row.get("similarity"),
-                        "Tệp CSV": row.get("csv_file"),
-                        "Bản ghi CSV": row.get("csv_record"),
-                        "Nguồn": row.get("source_url"),
-                    }
-                    for row in ctx["representative_listings"]
-                ]
-                st.dataframe(rep_rows, width="stretch")
-                for row in ctx["representative_listings"]:
-                    with st.expander(f"[{row.get('citation')}] {row.get('title') or row.get('listing_id')}"):
-                        st.text(row.get("document", ""))
+            _render_source_list(
+                ctx.get("representative_listings", [])
+            )

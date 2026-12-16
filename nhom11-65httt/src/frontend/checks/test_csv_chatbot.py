@@ -10,8 +10,14 @@ import numpy as np
 import pytest
 
 from ai.csv_vector_store import CsvVectorStore, IndexUnavailable, load_chunks
-from providers.csv_chat_service import CsvChatService, SYSTEM_PROMPT
-
+from providers.csv_chat_service import (
+    CsvChatService,
+    SYSTEM_PROMPT,
+    _build_history,
+    _build_payload,
+    _build_context,
+    _fallback_answer,
+)
 
 class Encoder:
     def __init__(self):
@@ -198,3 +204,271 @@ def test_real_local_model_and_existing_corpus():
     scores = matrix @ query / (np.linalg.norm(matrix, axis=1) * np.linalg.norm(query))
     expected = np.sort(scores)[-8:][::-1]
     assert np.allclose([row["similarity"] for row in found["sources"]], expected, atol=1e-5)
+
+@pytest.mark.parametrize(
+    "question",
+    [None, "", "   ", "x" * 2001],
+)
+def test_search_rejects_invalid_questions_before_loading_index(
+    corpus, tmp_path, question
+):
+    store = CsvVectorStore(
+        root=corpus,
+        path=tmp_path / "chroma",
+        encoder=Encoder(),
+    )
+
+    with pytest.raises(ValueError):
+        store.search(question)
+
+
+def test_chat_returns_empty_when_no_relevant_sources_are_found():
+    class EmptyStore:
+        def search(self, question):
+            return {
+                "sources": [],
+                "indexed_count": 12,
+                "collection": "test_collection",
+            }
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini"
+    ) as generate:
+        response = CsvChatService(EmptyStore()).ask_rag_assistant(
+            "Tìm phòng có ban công",
+            gemini_api_key="test-key",
+        )
+
+    assert response["status"] == "empty"
+    assert response["engine"] is None
+    assert response["context"]["representative_listings"] == []
+    generate.assert_not_called()
+
+
+def test_chat_handles_index_unavailable_without_calling_gemini():
+    class UnavailableStore:
+        def search(self, question):
+            raise IndexUnavailable("Index chưa sẵn sàng")
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini"
+    ) as generate:
+        response = CsvChatService(UnavailableStore()).ask_rag_assistant(
+            "Tìm phòng",
+            gemini_api_key="test-key",
+        )
+
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
+    assert response["context"] is None
+    assert "Index chưa sẵn sàng" in response["answer"]
+    generate.assert_not_called()
+
+
+def test_chat_filters_history_and_limits_message_content():
+    class FakeStore:
+        def search(self, question):
+            return {
+                "sources": [
+                    {
+                        "chunk_id": "test-1",
+                        "document": "Phòng trọ tại Cầu Giấy",
+                        "batch_id": "batch1",
+                    }
+                ],
+                "indexed_count": 1,
+                "collection": "test_collection",
+            }
+
+    history = [
+        {"role": "user", "content": "Tin cũ 1"},
+        {"role": "assistant", "content": "Tin cũ 2"},
+        {"role": "system", "content": "Không đưa vào lịch sử"},
+        {"role": "user", "content": "u" * 5000},
+        {"role": "assistant", "content": "Trả lời 1"},
+        {"role": "user", "content": "Câu hỏi 2"},
+        {"role": "assistant", "content": "Trả lời 2"},
+        {"role": "system", "content": "Bỏ qua"},
+    ]
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini",
+        return_value=("Câu trả lời [1]", None),
+    ) as generate:
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng",
+            gemini_api_key="test-key",
+            history=history,
+        )
+
+    payload = json.loads(generate.call_args.args[0])
+
+    assert response["status"] == "success"
+    assert len(payload["history"]) == 4
+    assert all(
+        message["role"] in {"user", "assistant"}
+        for message in payload["history"]
+    )
+    assert len(payload["history"][0]["content"]) == 4000
+
+def test_build_history_keeps_only_recent_user_and_assistant_messages():
+    history = [
+        {"role": "user", "content": "Câu hỏi 1"},
+        {"role": "system", "content": "Bỏ qua"},
+        {"role": "assistant", "content": "Trả lời 1"},
+        {"role": "user", "content": "u" * 5000},
+        {"role": "assistant", "content": "Trả lời 2"},
+        {"role": "system", "content": "Bỏ qua tiếp"},
+        {"role": "user", "content": "Câu hỏi cuối"},
+    ]
+
+    result = _build_history(history)
+
+    assert len(result) == 4
+    assert all(
+        item["role"] in {"user", "assistant"}
+        for item in result
+    )
+    assert len(result[1]["content"]) == 4000
+    assert result[-1]["content"] == "Câu hỏi cuối"
+
+
+def test_build_history_handles_empty_history():
+    assert _build_history(None) == []
+    assert _build_history([]) == []
+
+
+def test_build_payload_preserves_question_context_and_sources():
+    sources = [
+        {"chunk_id": "test-1", "citation": 1},
+        {"chunk_id": "test-2", "citation": 2},
+    ]
+
+    result = _build_payload(
+        "Tìm phòng Cầu Giấy",
+        [{"role": "user", "content": "Câu hỏi trước"}],
+        {"batch_label": "Đợt tháng 12"},
+        sources,
+    )
+
+    assert result["question"] == "Tìm phòng Cầu Giấy"
+    assert result["viewed_batch"] == "Đợt tháng 12"
+    assert result["retrieved_rows"] == sources
+    assert result["history"] == [
+        {"role": "user", "content": "Câu hỏi trước"}
+    ]
+
+
+def test_build_context_preserves_retrieval_metadata():
+    retrieved = {
+        "indexed_count": 20,
+        "collection": "test_collection",
+    }
+    sources = [{"chunk_id": "test-1", "citation": 1}]
+
+    result = _build_context(retrieved, sources)
+
+    assert result["intent"] == "csv_retrieval"
+    assert result["indexed_count"] == 20
+    assert result["collection"] == "test_collection"
+    assert result["representative_listings"] == sources
+    assert result["retrieval_method"] == "ChromaDB cosine top-8"
+
+
+def test_fallback_answer_handles_known_errors():
+    assert "API Key" in _fallback_answer("missing_api_key")
+    assert "thời gian" in _fallback_answer("timeout")
+    assert "giới hạn" in _fallback_answer("rate_limited")
+
+
+def test_fallback_answer_handles_unknown_error():
+    assert _fallback_answer("unknown_error") == (
+        "Chưa nhận được câu trả lời từ Gemini. Vui lòng thử lại."
+    )
+def test_chat_returns_unavailable_when_api_key_is_missing():
+    class FakeStore:
+        def search(self, query):
+            return {
+                "indexed_count": 1,
+                "sources": [
+                    {
+                        "listing_id": "ROOM001",
+                        "title": "Phòng trọ thử nghiệm",
+                    }
+                ],
+                "collection": "test_collection",
+            }
+
+    with (
+        patch(
+            "providers.csv_chat_service.DEFAULT_GEMINI_API_KEY",
+            None,
+        ),
+        patch(
+            "providers.csv_chat_service.generate_with_gemini",
+            return_value=(None, "missing_api_key"),
+        ) as generate,
+    ):
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng trọ",
+            gemini_api_key=None,
+        )
+
+    assert generate.call_args.args[1] is None
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
+    assert "API Key" in response["answer"]
+    assert len(response["context"]["representative_listings"]) == 1
+def test_chat_returns_unavailable_when_gemini_is_rate_limited():
+    class FakeStore:
+        def search(self, query):
+            return {
+                "indexed_count": 1,
+                "sources": [
+                    {
+                        "listing_id": "ROOM002",
+                        "title": "Phòng trọ kiểm thử",
+                    }
+                ],
+                "collection": "test_collection",
+            }
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini",
+        return_value=(None, "rate_limited"),
+    ):
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng trọ",
+            gemini_api_key="test-key",
+        )
+
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
+    assert "giới hạn" in response["answer"]
+    assert len(response["context"]["representative_listings"]) == 1
+def test_chat_handles_empty_gemini_response_without_error():
+    class FakeStore:
+        def search(self, query):
+            return {
+                "indexed_count": 1,
+                "sources": [
+                    {
+                        "listing_id": "ROOM003",
+                        "title": "Phòng trọ thử nghiệm",
+                    }
+                ],
+                "collection": "test_collection",
+            }
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini",
+        return_value=(None, None),
+    ):
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng trọ",
+            gemini_api_key="test-key",
+        )
+
+    assert response["answer"].strip()
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
