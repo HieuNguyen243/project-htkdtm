@@ -119,9 +119,9 @@ gốc. CSV xuất các dòng khớp bộ lọc với schema hợp nhất và b�
 tính xem là công thức. JSON giữ nguyên giá trị gốc, kèm đợt, tệp và hàng CSV.
 Không có thao tác sửa/xóa bản ghi trên giao diện.
 
-Bản sao 4 tệp nguồn hiện có được giữ trong `data/collections/existing_sources_*/raw/`
-và có manifest checksum. `archived_at` là thời điểm lưu bản sao, không phải đợt
-thu thập mới. Pipeline với `--snapshot` tiếp tục lưu nguyên byte các tệp nguồn
+Bốn tệp nguồn tháng 11 được giữ trong `data/batches/november_2026_01/raw/`
+và được kiểm tra bằng checksum trong manifest của đợt. Thời điểm lưu bản sao
+không phải đợt thu thập mới. Pipeline với `--snapshot` tiếp tục lưu nguyên byte các tệp nguồn
 vào `data/releases/<version>/raw/`, kèm checksum trong `raw_files` của manifest.
 Scheduler đã gọi pipeline với snapshot. Nếu chạy thủ công, dùng:
 

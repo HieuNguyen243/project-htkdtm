@@ -4,6 +4,9 @@ import streamlit as st
 
 
 def apply_theme() -> None:
+    control_text = {"dark": "#f8fafc", "light": "#0f172a"}.get(
+        st.context.theme.type, "light-dark(#0f172a, #f8fafc)"
+    )
     st.markdown(
         """<style>
         /* === Base Canvas & Typography === */
@@ -17,8 +20,9 @@ def apply_theme() -> None:
             --obs-surface-subtle: #f8fafc;
             --obs-border: #e2e8f0;
             --obs-ink: #0f172a;
-            --obs-slate: #475569;
-            --obs-muted: #64748b;
+            --obs-slate: #334155;
+            --obs-muted: #475569;
+            --obs-control-text: __OBS_CONTROL_TEXT__;
             --obs-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
             --obs-shadow-md: 0 4px 20px rgba(15, 23, 42, 0.06);
         }
@@ -34,6 +38,7 @@ def apply_theme() -> None:
         [data-testid="stSidebar"] {
             background: #eef3f5;
             border-right: 1px solid #dbe4ea;
+            color: var(--obs-ink);
         }
         [data-testid="stSidebar"] .block-container {
             padding-top: 1.4rem;
@@ -55,7 +60,26 @@ def apply_theme() -> None:
         h2 { font-size: 1.4rem !important; font-weight: 700 !important; }
         h3 { font-size: 1.12rem !important; font-weight: 680 !important; }
         [data-testid="stSidebar"] h1 { font-size: 1.35rem !important; }
-        [data-testid="stCaptionContainer"] p { color: var(--obs-muted) !important; font-size: 0.84rem !important; }
+        [data-testid="stCaptionContainer"] p { color: var(--obs-control-text) !important; font-size: 0.84rem !important; }
+        .stApp [data-testid="stCaptionContainer"] p {
+            color: #000000 !important;
+        }
+        /* Fixed light surfaces need dark labels, including in Streamlit dark mode. */
+        .stApp [data-testid="stWidgetLabel"],
+        .stApp [data-testid="stWidgetLabel"] p,
+        .stApp [data-testid="stExpander"] summary {
+            color: var(--obs-ink) !important;
+        }
+        .stApp [role="tab"][aria-selected="false"],
+        [data-testid="stSidebarCollapseButton"] button {
+            color: var(--obs-slate) !important;
+        }
+        :is(.stApp, .st-key-rag_window_small, .st-key-rag_window_large)
+        details[open] > summary:not(:hover):not(:focus-visible):not(:active),
+        :is(.stApp, .st-key-rag_window_small, .st-key-rag_window_large)
+        details[open] > summary:not(:hover):not(:focus-visible):not(:active) p {
+            color: var(--obs-control-text) !important;
+        }
 
         /* === Sidebar Brand & Compact Batch Card === */
         .portal-brand {
@@ -76,7 +100,7 @@ def apply_theme() -> None:
             font-weight: 650;
             letter-spacing: 0.1em;
             margin-top: 2px;
-            color: #5b7782;
+            color: #3f5863;
         }
         .portal-brand-mark {
             display: grid;
@@ -585,6 +609,29 @@ def apply_theme() -> None:
         }
 
         /* === Buttons, Inputs, Alerts & Tables === */
+        /* Follow the existing control background; change foreground colors only. */
+        .stApp :is(
+            [data-testid="stBaseButton-secondary"],
+            [data-testid="stBaseButton-secondaryFormSubmit"],
+            [data-testid="stPopoverButton"],
+            .stLinkButton > a,
+            .stDownloadButton > button
+        ):not(.st-key-rag_launcher button):not(:disabled) {
+            color: var(--obs-control-text) !important;
+        }
+        .stApp :is(
+            [data-testid="stBaseButton-secondary"],
+            [data-testid="stBaseButton-secondaryFormSubmit"],
+            [data-testid="stPopoverButton"]
+        ):disabled {
+            color: var(--obs-muted) !important;
+        }
+        .stApp :is(
+            [data-testid="stBaseButton-primary"],
+            [data-testid="stBaseButton-primaryFormSubmit"]
+        ) {
+            color: #ffffff !important;
+        }
         [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 14px; }
         .stButton > button[kind="primary"] {
             background: var(--obs-primary);
@@ -664,7 +711,7 @@ def apply_theme() -> None:
         }
         [data-testid="stPopoverBody"]:has(.st-key-rag_window_small) [data-testid="stCaptionContainer"] p,
         [data-testid="stPopoverBody"]:has(.st-key-rag_window_large) [data-testid="stCaptionContainer"] p {
-            color: var(--obs-muted) !important;
+            color: #000000 !important;
         }
         [data-testid="stPopoverBody"]:has(.st-key-rag_window_small) [data-testid="stHorizontalBlock"],
         [data-testid="stPopoverBody"]:has(.st-key-rag_window_large) [data-testid="stHorizontalBlock"] {
@@ -694,7 +741,7 @@ def apply_theme() -> None:
             color: var(--obs-ink);
         }
         [data-testid="stPopoverBody"] textarea::placeholder {
-            color: #6a7e89;
+            color: var(--obs-muted);
         }
         [data-testid="stPopoverBody"] [data-testid="stBaseButton-secondary"] {
             background: #f6f9fa;
@@ -717,7 +764,7 @@ def apply_theme() -> None:
         }
         [data-testid="stPopoverBody"] [data-testid="stChatInputSubmitButton"]:disabled {
             background: #e3ebec;
-            color: #87969d;
+            color: var(--obs-slate);
         }
 
         /* === Responsive Adjustments === */
@@ -735,6 +782,6 @@ def apply_theme() -> None:
             .st-key-history_detail { padding: 14px !important; }
             .report-offline { min-height: 200px; }
         }
-        </style>""",
+        </style>""".replace("__OBS_CONTROL_TEXT__", control_text),
         unsafe_allow_html=True,
     )
