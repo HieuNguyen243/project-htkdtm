@@ -195,6 +195,12 @@ def _render_source_list(listings: list[dict[str, Any]]) -> None:
     for row in listings:
         with st.expander(_build_source_title(row)):
             st.text(row.get("document", ""))
+def _render_message_metadata(
+    msg: dict[str, Any],
+    context: dict[str, Any] | None,
+) -> None:
+    """Render metadata captions for a chat message."""
+    _render_message_metadata(msg, ctx)
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
