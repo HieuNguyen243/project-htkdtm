@@ -2,6 +2,9 @@ from ui.rag_chat_view import _build_message_metadata
 from ui.rag_chat_view import _build_source_rows
 from ui.rag_chat_view import _get_message_context
 from ui.rag_chat_view import _build_source_title
+from unittest.mock import patch
+from ui.rag_chat_view import _render_source_list
+
 def test_build_source_rows_with_complete_listing():
     listings = [
         {
@@ -161,3 +164,14 @@ def test_build_source_rows_preserves_multiple_listings():
         "[2]",
         "[3]",
     ]
+def test_render_source_list_skips_empty_listings():
+    with (
+        patch("ui.rag_chat_view.st.markdown") as markdown,
+        patch("ui.rag_chat_view.st.dataframe") as dataframe,
+        patch("ui.rag_chat_view.st.expander") as expander,
+    ):
+        _render_source_list([])
+
+    markdown.assert_not_called()
+    dataframe.assert_not_called()
+    expander.assert_not_called()
