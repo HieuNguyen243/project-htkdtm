@@ -29,3 +29,21 @@ def test_build_source_rows_with_complete_listing():
     assert result[0]["Tệp CSV"] == "batch_1.csv"
     assert result[0]["Bản ghi CSV"] == 10
     assert result[0]["Nguồn"] == "https://example.com/room001"
+
+def test_build_source_rows_handles_missing_fields():
+    listings = [
+        {
+            "citation": 2,
+            "title": "Phòng trọ Thanh Xuân",
+        }
+    ]
+
+    result = _build_source_rows(listings)
+
+    assert len(result) == 1
+    assert result[0]["Dẫn chứng"] == "[2]"
+    assert result[0]["Tiêu đề"] == "Phòng trọ Thanh Xuân"
+    assert result[0]["Mã tin"] is None
+    assert result[0]["Khu vực"] is None
+    assert result[0]["Nguồn"] is None
+
