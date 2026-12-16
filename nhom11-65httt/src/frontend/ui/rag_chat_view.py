@@ -151,6 +151,7 @@ def _get_message_context(msg: dict[str, Any]) -> dict[str, Any] | None:
     context = msg.get("context")
     return context if isinstance(context, dict) and context else None
 
+
 def _build_message_metadata(
     msg: dict[str, Any],
     context: dict[str, Any] | None,
@@ -158,14 +159,21 @@ def _build_message_metadata(
     """Build metadata captions for a chat message."""
     metadata = []
 
-    ctx = _get_message_context(msg)
+    if msg.get("engine"):
+        metadata.append(f"Nguồn trả lời: {msg['engine']}")
 
-    for metadata in _build_message_metadata(msg, ctx):
-        st.caption(metadata)
+    if context and context.get("indexed_count"):
+        metadata.append(
+            f"Đã đối chiếu chỉ mục {context['indexed_count']} tin thu thập"
+        )
 
-    if not ctx:
-        return
+    if context and context.get("applied_filters"):
+        metadata.append(
+            f"Điều kiện đang áp dụng · {context['applied_filters']}"
+        )
+
     return metadata
+
 
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
