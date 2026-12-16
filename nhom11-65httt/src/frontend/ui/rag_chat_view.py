@@ -39,8 +39,23 @@ def render_rag_chat_view(
             size_key = "rag_window_large" if st.session_state.get("rag_expanded") else "rag_window_small"
             with st.container(key=size_key):
                 _render_chat_window(chat_service, gemini_api_key, ui_context)
-
-
+def _build_default_chat_message() -> dict[str, Any]:
+    """Build the default assistant welcome message."""
+    return {
+        "role": "assistant",
+        "content": (
+            "Bạn có thể hỏi về tin đăng tại Cầu Giấy, Đống Đa, "
+            "Thanh Xuân qua dữ liệu CSV hai đợt."
+        ),
+        "context": None,
+        "engine": "System",
+    }
+def _initialize_chat_history() -> None:
+    """Initialize chat history with the default assistant message."""
+    if "rag_messages" not in st.session_state:
+        st.session_state["rag_messages"] = [
+            _build_default_chat_message()
+        ]
 def _render_chat_window(
     chat_service: CsvChatService,
     gemini_api_key: str | None,
