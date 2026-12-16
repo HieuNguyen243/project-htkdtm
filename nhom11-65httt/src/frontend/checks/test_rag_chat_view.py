@@ -6,6 +6,7 @@ from ui.rag_chat_view import _build_source_title
 from unittest.mock import patch
 from ui.rag_chat_view import _render_source_list
 from ui.rag_chat_view import _render_message_metadata
+from ui.rag_chat_view import _initialize_chat_history
 
 def test_build_source_rows_with_complete_listing():
     listings = [
@@ -237,3 +238,18 @@ def test_build_default_chat_message_has_expected_fields():
         "context": None,
         "engine": "System",
     }
+def test_initialize_chat_history_preserves_existing_messages():
+    from unittest.mock import patch
+
+    existing_messages = [
+        {"role": "user", "content": "Tìm phòng Cầu Giấy"},
+        {"role": "assistant", "content": "Có 5 tin phù hợp"},
+    ]
+
+    state = {"rag_messages": existing_messages}
+
+    with patch("ui.rag_chat_view.st.session_state", new=state):
+        _initialize_chat_history()
+
+    assert state["rag_messages"] == existing_messages
+    assert len(state["rag_messages"]) == 2
