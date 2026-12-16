@@ -125,3 +125,7 @@ def test_build_source_title_falls_back_to_listing_id():
     })
 
     assert result == "[2] ROOM002"
+def test_build_source_title_handles_missing_identifiers():
+    result = _build_source_title({})
+
+    assert result == "[] Tin chưa có tiêu đề"
