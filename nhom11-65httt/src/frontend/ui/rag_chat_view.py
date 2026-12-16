@@ -181,37 +181,42 @@ def _build_source_title(row: dict[str, Any]) -> str:
 
     return f"[{citation}] {title}"
 
+def _render_source_list(listings: list[dict[str, Any]]) -> None:
+    """Render retrieved listings and their supporting documents."""
+    if not listings:
+        return
 
+    st.markdown("**Tin liên quan trong toàn bộ dữ liệu cào:**")
+    st.dataframe(
+        _build_source_rows(listings),
+        width="stretch",
+    )
+
+    for row in listings:
+        with st.expander(_build_source_title(row)):
+            st.text(row.get("document", ""))
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+
         if msg.get("engine"):
             st.caption(f"Nguồn trả lời: {msg['engine']}")
+
         ctx = _get_message_context(msg)
         if not ctx:
             return
+
         if ctx.get("indexed_count"):
-            st.caption(f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập")
+            st.caption(
+                f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập"
+            )
+
         if ctx.get("applied_filters"):
-            st.caption(f"Điều kiện đang áp dụng · {ctx['applied_filters']}")
+            st.caption(
+                f"Điều kiện đang áp dụng · {ctx['applied_filters']}"
+            )
+
         with st.expander("Xem số liệu và tin truy xuất", expanded=False):
-            if ctx.get("representative_listings"):
-                st.markdown("**Tin liên quan trong toàn bộ dữ liệu cào:**")
-                rep_rows = [
-                    {
-                        "Dẫn chứng": f"[{row.get('citation', '')}]",
-                        "Đợt": row.get("batch_label"),
-                        "Mã tin": row.get("listing_id"),
-                        "Tiêu đề": row.get("title"),
-                        "Khu vực": row.get("district"),
-                        "Độ tương đồng cosine": row.get("similarity"),
-                        "Tệp CSV": row.get("csv_file"),
-                        "Bản ghi CSV": row.get("csv_record"),
-                        "Nguồn": row.get("source_url"),
-                    }
-                    for row in ctx["representative_listings"]
-                ]
-                st.dataframe(rep_rows, width="stretch")
-                for row in ctx["representative_listings"]:
-                    with st.expander(_build_source_title(row)):
-                        st.text(row.get("document", ""))
+            _render_source_list(
+                ctx.get("representative_listings", [])
+            )
