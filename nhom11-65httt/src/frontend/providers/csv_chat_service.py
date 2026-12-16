@@ -179,7 +179,8 @@ class CsvChatService:
             model_name=model,
         )
 
-        if not answer:
+        if not isinstance(answer, str) or not answer.strip():
+            error = error or "empty_response"
             answer = _fallback_answer(error)
 
         return {
