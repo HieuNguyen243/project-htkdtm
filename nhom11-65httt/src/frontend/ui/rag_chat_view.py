@@ -146,12 +146,17 @@ def _build_source_rows(
         for row in listings
     ]
 
+def _get_message_context(msg: dict[str, Any]) -> dict[str, Any] | None:
+    """Get retrieval context from a chat message."""
+    context = msg.get("context")
+    return context if isinstance(context, dict) and context else None
+
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         if msg.get("engine"):
             st.caption(f"Nguồn trả lời: {msg['engine']}")
-        ctx = msg.get("context")
+        ctx = _get_message_context(msg)
         if not ctx:
             return
         if ctx.get("indexed_count"):
