@@ -174,6 +174,13 @@ def _build_message_metadata(
 
     return metadata
 
+def _build_source_title(row: dict[str, Any]) -> str:
+    """Build a readable title for a retrieved source."""
+    citation = row.get("citation", "")
+    title = row.get("title") or row.get("listing_id") or "Tin chưa có tiêu đề"
+
+    return f"[{citation}] {title}"
+
 
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
@@ -206,5 +213,5 @@ def _render_message(msg: dict[str, Any]) -> None:
                 ]
                 st.dataframe(rep_rows, width="stretch")
                 for row in ctx["representative_listings"]:
-                    with st.expander(f"[{row.get('citation')}] {row.get('title') or row.get('listing_id')}"):
+                    with st.expander(_build_source_title(row)):
                         st.text(row.get("document", ""))
