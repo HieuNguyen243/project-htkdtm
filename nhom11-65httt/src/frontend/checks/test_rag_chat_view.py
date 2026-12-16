@@ -1,9 +1,11 @@
 from ui.rag_chat_view import _build_message_metadata
 from ui.rag_chat_view import _build_source_rows
+from ui.rag_chat_view import _build_default_chat_message
 from ui.rag_chat_view import _get_message_context
 from ui.rag_chat_view import _build_source_title
 from unittest.mock import patch
 from ui.rag_chat_view import _render_source_list
+from ui.rag_chat_view import _render_message_metadata
 
 def test_build_source_rows_with_complete_listing():
     listings = [
@@ -198,3 +200,40 @@ def test_render_source_list_displays_listing_and_document():
     text.assert_called_once_with(
         "Phòng rộng 25m2, giá thuê 3 triệu."
     )
+def test_render_message_metadata_displays_all_captions():
+    msg = {"engine": "Gemini"}
+    context = {
+        "indexed_count": 100,
+        "applied_filters": "district=Cầu Giấy",
+    }
+
+    with patch("ui.rag_chat_view.st.caption") as caption:
+        _render_message_metadata(msg, context)
+
+    assert caption.call_count == 3
+    assert caption.call_args_list[0].args[0] == "Nguồn trả lời: Gemini"
+    assert caption.call_args_list[1].args[0] == (
+        "Đã đối chiếu chỉ mục 100 tin thu thập"
+    )
+    assert caption.call_args_list[2].args[0] == (
+        "Điều kiện đang áp dụng · district=Cầu Giấy"
+    )
+
+
+def test_render_message_metadata_skips_empty_metadata():
+    with patch("ui.rag_chat_view.st.caption") as caption:
+        _render_message_metadata({}, None)
+
+    caption.assert_not_called()
+def test_build_default_chat_message_has_expected_fields():
+    result = _build_default_chat_message()
+
+    assert result == {
+        "role": "assistant",
+        "content": (
+            "Bạn có thể hỏi về tin đăng tại Cầu Giấy, Đống Đa, "
+            "Thanh Xuân qua dữ liệu CSV hai đợt."
+        ),
+        "context": None,
+        "engine": "System",
+    }
