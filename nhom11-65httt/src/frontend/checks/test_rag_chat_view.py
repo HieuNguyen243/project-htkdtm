@@ -1,4 +1,4 @@
-
+from ui.rag_chat_view import _build_message_metadata
 from ui.rag_chat_view import _build_source_rows
 from ui.rag_chat_view import _get_message_context
 
@@ -71,3 +71,18 @@ def test_get_message_context_returns_none_for_empty_context():
 def test_get_message_context_returns_none_for_invalid_context():
     assert _get_message_context({"context": "invalid"}) is None
 
+
+def test_build_message_metadata_with_all_fields():
+    msg = {"engine": "Gemini"}
+    context = {
+        "indexed_count": 100,
+        "applied_filters": "district=Cầu Giấy",
+    }
+
+    result = _build_message_metadata(msg, context)
+
+    assert result == [
+        "Nguồn trả lời: Gemini",
+        "Đã đối chiếu chỉ mục 100 tin thu thập",
+        "Điều kiện đang áp dụng · district=Cầu Giấy",
+    ]
