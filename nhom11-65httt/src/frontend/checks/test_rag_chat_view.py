@@ -175,3 +175,26 @@ def test_render_source_list_skips_empty_listings():
     markdown.assert_not_called()
     dataframe.assert_not_called()
     expander.assert_not_called()
+def test_render_source_list_displays_listing_and_document():
+    listing = {
+        "citation": 1,
+        "listing_id": "ROOM001",
+        "title": "Phòng trọ Cầu Giấy",
+        "document": "Phòng rộng 25m2, giá thuê 3 triệu.",
+    }
+
+    with (
+        patch("ui.rag_chat_view.st.markdown") as markdown,
+        patch("ui.rag_chat_view.st.dataframe") as dataframe,
+        patch("ui.rag_chat_view.st.expander") as expander,
+        patch("ui.rag_chat_view.st.text") as text,
+    ):
+        _render_source_list([listing])
+
+    markdown.assert_called_once()
+    dataframe.assert_called_once()
+
+    expander.assert_called_once_with("[1] Phòng trọ Cầu Giấy")
+    text.assert_called_once_with(
+        "Phòng rộng 25m2, giá thuê 3 triệu."
+    )
