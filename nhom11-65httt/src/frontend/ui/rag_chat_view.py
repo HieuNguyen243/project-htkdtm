@@ -200,7 +200,8 @@ def _render_message_metadata(
     context: dict[str, Any] | None,
 ) -> None:
     """Render metadata captions for a chat message."""
-    _render_message_metadata(msg, ctx)
+    for metadata in _build_message_metadata(msg, context):
+        st.caption(metadata)
 def _render_message(msg: dict[str, Any]) -> None:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
@@ -209,9 +210,10 @@ def _render_message(msg: dict[str, Any]) -> None:
             st.caption(f"Nguồn trả lời: {msg['engine']}")
 
         ctx = _get_message_context(msg)
+        _render_message_metadata(msg, ctx)
+
         if not ctx:
             return
-
         if ctx.get("indexed_count"):
             st.caption(
                 f"Đã đối chiếu chỉ mục {ctx['indexed_count']} tin thu thập"
