@@ -47,3 +47,6 @@ def test_build_source_rows_handles_missing_fields():
     assert result[0]["Khu vực"] is None
     assert result[0]["Nguồn"] is None
 
+def test_build_source_rows_handles_empty_list():
+    assert _build_source_rows([]) == []
+
