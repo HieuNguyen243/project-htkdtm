@@ -1,6 +1,6 @@
 
 from ui.rag_chat_view import _build_source_rows
-
+from ui.rag_chat_view import _get_message_context
 
 def test_build_source_rows_with_complete_listing():
     listings = [
@@ -49,4 +49,25 @@ def test_build_source_rows_handles_missing_fields():
 
 def test_build_source_rows_handles_empty_list():
     assert _build_source_rows([]) == []
+
+def test_get_message_context_returns_valid_context():
+    context = {"indexed_count": 20, "retrieval_method": "ChromaDB"}
+
+    result = _get_message_context(
+        {"role": "assistant", "content": "Kết quả", "context": context}
+    )
+
+    assert result == context
+
+
+def test_get_message_context_returns_none_for_missing_context():
+    assert _get_message_context({"role": "assistant"}) is None
+
+
+def test_get_message_context_returns_none_for_empty_context():
+    assert _get_message_context({"context": {}}) is None
+
+
+def test_get_message_context_returns_none_for_invalid_context():
+    assert _get_message_context({"context": "invalid"}) is None
 
