@@ -419,3 +419,30 @@ def test_chat_returns_unavailable_when_api_key_is_missing():
     assert response["engine"] is None
     assert "API Key" in response["answer"]
     assert len(response["context"]["representative_listings"]) == 1
+def test_chat_returns_unavailable_when_gemini_is_rate_limited():
+    class FakeStore:
+        def search(self, query):
+            return {
+                "indexed_count": 1,
+                "sources": [
+                    {
+                        "listing_id": "ROOM002",
+                        "title": "Phòng trọ kiểm thử",
+                    }
+                ],
+                "collection": "test_collection",
+            }
+
+    with patch(
+        "providers.csv_chat_service.generate_with_gemini",
+        return_value=(None, "rate_limited"),
+    ):
+        response = CsvChatService(FakeStore()).ask_rag_assistant(
+            "Tìm phòng trọ",
+            gemini_api_key="test-key",
+        )
+
+    assert response["status"] == "unavailable"
+    assert response["engine"] is None
+    assert "giới hạn" in response["answer"]
+    assert len(response["context"]["representative_listings"]) == 1
