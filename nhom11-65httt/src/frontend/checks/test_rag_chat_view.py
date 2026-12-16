@@ -1,7 +1,7 @@
 from ui.rag_chat_view import _build_message_metadata
 from ui.rag_chat_view import _build_source_rows
 from ui.rag_chat_view import _get_message_context
-
+from ui.rag_chat_view import _build_source_title
 def test_build_source_rows_with_complete_listing():
     listings = [
         {
@@ -109,3 +109,11 @@ def test_build_message_metadata_with_partial_context():
     )
 
     assert result == ["Đã đối chiếu chỉ mục 50 tin thu thập"]
+def test_build_source_title_with_citation_and_title():
+    result = _build_source_title({
+        "citation": 1,
+        "title": "Phòng trọ Cầu Giấy",
+        "listing_id": "ROOM001",
+    })
+
+    assert result == "[1] Phòng trọ Cầu Giấy"
