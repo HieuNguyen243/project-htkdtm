@@ -86,3 +86,26 @@ def test_build_message_metadata_with_all_fields():
         "Đã đối chiếu chỉ mục 100 tin thu thập",
         "Điều kiện đang áp dụng · district=Cầu Giấy",
     ]
+
+def test_build_message_metadata_without_context():
+    result = _build_message_metadata(
+        {"engine": "Gemini"},
+        None,
+    )
+
+    assert result == ["Nguồn trả lời: Gemini"]
+
+
+def test_build_message_metadata_without_optional_fields():
+    result = _build_message_metadata({}, {})
+
+    assert result == []
+
+
+def test_build_message_metadata_with_partial_context():
+    result = _build_message_metadata(
+        {},
+        {"indexed_count": 50},
+    )
+
+    assert result == ["Đã đối chiếu chỉ mục 50 tin thu thập"]
