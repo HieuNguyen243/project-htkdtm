@@ -129,3 +129,35 @@ def test_build_source_title_handles_missing_identifiers():
     result = _build_source_title({})
 
     assert result == "[] Tin chưa có tiêu đề"
+def test_build_source_rows_preserves_multiple_listings():
+    listings = [
+        {
+            "citation": 1,
+            "listing_id": "ROOM001",
+            "title": "Phòng trọ Cầu Giấy",
+        },
+        {
+            "citation": 2,
+            "listing_id": "ROOM002",
+            "title": "Phòng trọ Thanh Xuân",
+        },
+        {
+            "citation": 3,
+            "listing_id": "ROOM003",
+            "title": "Phòng trọ Đống Đa",
+        },
+    ]
+
+    result = _build_source_rows(listings)
+
+    assert len(result) == 3
+    assert [row["Mã tin"] for row in result] == [
+        "ROOM001",
+        "ROOM002",
+        "ROOM003",
+    ]
+    assert [row["Dẫn chứng"] for row in result] == [
+        "[1]",
+        "[2]",
+        "[3]",
+    ]
