@@ -117,3 +117,11 @@ def test_build_source_title_with_citation_and_title():
     })
 
     assert result == "[1] Phòng trọ Cầu Giấy"
+def test_build_source_title_falls_back_to_listing_id():
+    result = _build_source_title({
+        "citation": 2,
+        "title": "",
+        "listing_id": "ROOM002",
+    })
+
+    assert result == "[2] ROOM002"
