@@ -10,8 +10,14 @@ import numpy as np
 import pytest
 
 from ai.csv_vector_store import CsvVectorStore, IndexUnavailable, load_chunks
-from providers.csv_chat_service import CsvChatService, SYSTEM_PROMPT
-
+from providers.csv_chat_service import (
+    CsvChatService,
+    SYSTEM_PROMPT,
+    _build_history,
+    _build_payload,
+    _build_context,
+    _fallback_answer,
+)
 
 class Encoder:
     def __init__(self):
@@ -304,3 +310,78 @@ def test_chat_filters_history_and_limits_message_content():
         for message in payload["history"]
     )
     assert len(payload["history"][0]["content"]) == 4000
+
+def test_build_history_keeps_only_recent_user_and_assistant_messages():
+    history = [
+        {"role": "user", "content": "Câu hỏi 1"},
+        {"role": "system", "content": "Bỏ qua"},
+        {"role": "assistant", "content": "Trả lời 1"},
+        {"role": "user", "content": "u" * 5000},
+        {"role": "assistant", "content": "Trả lời 2"},
+        {"role": "system", "content": "Bỏ qua tiếp"},
+        {"role": "user", "content": "Câu hỏi cuối"},
+    ]
+
+    result = _build_history(history)
+
+    assert len(result) == 4
+    assert all(
+        item["role"] in {"user", "assistant"}
+        for item in result
+    )
+    assert len(result[1]["content"]) == 4000
+    assert result[-1]["content"] == "Câu hỏi cuối"
+
+
+def test_build_history_handles_empty_history():
+    assert _build_history(None) == []
+    assert _build_history([]) == []
+
+
+def test_build_payload_preserves_question_context_and_sources():
+    sources = [
+        {"chunk_id": "test-1", "citation": 1},
+        {"chunk_id": "test-2", "citation": 2},
+    ]
+
+    result = _build_payload(
+        "Tìm phòng Cầu Giấy",
+        [{"role": "user", "content": "Câu hỏi trước"}],
+        {"batch_label": "Đợt tháng 12"},
+        sources,
+    )
+
+    assert result["question"] == "Tìm phòng Cầu Giấy"
+    assert result["viewed_batch"] == "Đợt tháng 12"
+    assert result["retrieved_rows"] == sources
+    assert result["history"] == [
+        {"role": "user", "content": "Câu hỏi trước"}
+    ]
+
+
+def test_build_context_preserves_retrieval_metadata():
+    retrieved = {
+        "indexed_count": 20,
+        "collection": "test_collection",
+    }
+    sources = [{"chunk_id": "test-1", "citation": 1}]
+
+    result = _build_context(retrieved, sources)
+
+    assert result["intent"] == "csv_retrieval"
+    assert result["indexed_count"] == 20
+    assert result["collection"] == "test_collection"
+    assert result["representative_listings"] == sources
+    assert result["retrieval_method"] == "ChromaDB cosine top-8"
+
+
+def test_fallback_answer_handles_known_errors():
+    assert "API Key" in _fallback_answer("missing_api_key")
+    assert "thời gian" in _fallback_answer("timeout")
+    assert "giới hạn" in _fallback_answer("rate_limited")
+
+
+def test_fallback_answer_handles_unknown_error():
+    assert _fallback_answer("unknown_error") == (
+        "Chưa nhận được câu trả lời từ Gemini. Vui lòng thử lại."
+    )
