@@ -1,0 +1,10 @@
+PASS: Listings
+PASS: Market summary
+PASS: Affordability
+PASS: Data quality
+PASS: Affordability by district
+PASS: Data quality by source
+PASS: Unique listing IDs
+PASS: Real data origin
+
+ALL CLOUD MART TESTS PASSED

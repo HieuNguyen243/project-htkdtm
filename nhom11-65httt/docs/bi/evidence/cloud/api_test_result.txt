@@ -1,0 +1,39 @@
+
+mart_listings
+HTTP status: 200
+Actual rows: 672
+Expected rows: 672
+PASS
+
+mart_market_summary
+HTTP status: 200
+Actual rows: 17
+Expected rows: 17
+PASS
+
+mart_affordability
+HTTP status: 200
+Actual rows: 1
+Expected rows: 1
+PASS
+
+mart_data_quality
+HTTP status: 200
+Actual rows: 1
+Expected rows: 1
+PASS
+
+mart_affordability_by_district
+HTTP status: 200
+Actual rows: 6
+Expected rows: 6
+PASS
+
+mart_data_quality_by_source
+HTTP status: 200
+Actual rows: 3
+Expected rows: 3
+PASS
+
+API TEST RESULT: 6/6
+ALL SUPABASE API TESTS PASSED
